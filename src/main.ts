@@ -1,4 +1,5 @@
 import { Game } from './game';
+import { Fx } from './render/fx';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ui = document.getElementById('ui') as HTMLElement;
@@ -12,4 +13,5 @@ const store = {
 
 const game = new Game(canvas, ui, store);
 (window as unknown as { __game: Game }).__game = game;
+game.attach(new Fx(), null);
 game.start();
