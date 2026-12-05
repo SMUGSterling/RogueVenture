@@ -208,6 +208,19 @@ describe('campaign: seals, The Origin, feats', () => {
     expect(h.seals).toEqual(['rifle']); expect(h.feats).toEqual(['warden']); expect(typeof h.originRun).toBe('boolean');
     expect(h.stats.originClears).toBe(0); expect(h.stats.objectives).toBe(0); expect(Number.isInteger(h.stats.elites)).toBe(true);
   });
+  it('counted feats report progress that agrees with their check', () => {
+    const s = M.defaultSave();
+    for (const f of FEATS) if (f.progress) { const [n, N] = f.progress(s); expect(N, f.id).toBeGreaterThan(0); expect(n, f.id).toBeLessThan(N); expect(f.check(s, summary()), f.id).toBe(false); }
+    s.stats.kills = 1000; s.stats.runs = 10; s.weapons = ['rifle', 'blade', 'lance', 'drones'];
+    for (const id of ['kills1k', 'runs10', 'arsenal']) { const f = FEAT_BY_ID[id], [n, N] = f.progress!(s); expect(n).toBeGreaterThanOrEqual(N); expect(f.check(s, summary())).toBe(true); }
+    expect(FEAT_BY_ID.codexAll.progress!(s)[1]).toBe(RELICS.length);
+  });
+  it('display settings persist and default sensibly on older saves', () => {
+    const d = M.defaultSave(); expect(d.settings.lighting).toBe(true); expect(d.settings.seenIntro).toBe(false);
+    const old = M.sanitize({ settings: { master: 0.4 } }); expect(old.settings.lighting).toBe(true); expect(old.settings.seenIntro).toBe(false); expect(old.settings.master).toBe(0.4);
+    d.settings.lighting = false; d.settings.seenIntro = true;
+    const st = mem(); M.persist(st, d); expect(M.loadSave(st).settings).toEqual(d.settings);
+  });
   it('forge prices rise with rank and the whole tree costs several clears', () => {
     const c = [40, 60, 80];
     expect(M.forgePrice(c, 0)).toBe(Math.round(40 * BALANCE.forgeCost.base / 5) * 5);

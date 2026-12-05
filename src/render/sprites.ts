@@ -29,6 +29,12 @@ const SHAPES: Record<string, PathFn> = {
   warden: (c, r) => { poly(ngon(8, TAU / 16, 1))(c, r); c.moveTo(0.5 * r, -0.8 * r); c.lineTo(1.3 * r, -1.2 * r); c.lineTo(0.9 * r, -0.4 * r); c.moveTo(0.5 * r, 0.8 * r); c.lineTo(1.3 * r, 1.2 * r); c.lineTo(0.9 * r, 0.4 * r); c.moveTo(0.45 * r, 0); c.arc(0, 0, 0.45 * r, 0, TAU); },
   matriarch: (c, r) => { c.beginPath(); for (let i = 0; i <= 64; i++) { const a = (i / 64) * TAU, s = r * (0.8 + 0.35 * Math.abs(Math.cos(a * 4))); i ? c.lineTo(Math.cos(a) * s, Math.sin(a) * s) : c.moveTo(Math.cos(a) * s, Math.sin(a) * s); } c.closePath(); c.moveTo(0.4 * r, 0); c.arc(0, 0, 0.4 * r, 0, TAU); },
   architect: (c, r) => { poly(ngon(4, 0, 1.15))(c, r); const q = ngon(4, TAU / 8, 0.8); c.moveTo(q[0][0] * r, q[0][1] * r); for (let i = 1; i <= 4; i++) c.lineTo(q[i % 4][0] * r, q[i % 4][1] * r); c.moveTo(0.3 * r, 0); c.arc(0, 0, 0.3 * r, 0, TAU); },
+  origin: (c, r) => {
+    poly(star(6, 0.66))(c, r);
+    const t = ngon(3, 0, 0.62), u = ngon(3, Math.PI, 0.62);
+    for (const q of [t, u]) { c.moveTo(q[0][0] * r, q[0][1] * r); c.lineTo(q[1][0] * r, q[1][1] * r); c.lineTo(q[2][0] * r, q[2][1] * r); c.closePath(); }
+    c.moveTo(0.2 * r, 0); c.arc(0, 0, 0.2 * r, 0, TAU);
+  },
   drone: poly([[1, 0], [0, 0.7], [-1, 0], [0, -0.7]]),
 };
 

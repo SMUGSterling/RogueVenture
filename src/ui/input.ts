@@ -8,8 +8,14 @@ export class InputState {
   mx = 640; my = 200; left = false; right = false;
   constructor(private canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', e => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
+      const t = e.target;
+      // text entry keeps every key; sliders and checkboxes keep their own keys but still let Esc / P / M / T through
+      if (t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type !== 'range' && t.type !== 'checkbox')) return;
+      const field = t instanceof HTMLInputElement;
+      if (field && !['Escape', 'KeyP', 'KeyM', 'KeyT'].includes(e.code)) return;
+      // Tab is only left alone while a menu is open, so focus can never wander onto the hub bar mid-fight
+      const menu = !!document.querySelector('#ui .panel');
+      if (!field && (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code) || (e.code === 'Tab' && !menu))) e.preventDefault();
       if (!e.repeat) { this.pressed.add(e.code); this.taps.add(e.code); }
       this.keys.add(e.code);
     });
@@ -31,4 +37,6 @@ export class InputState {
   /** held now, or tapped and released since the last call (the tap is consumed) */
   downOrTapped(...codes: string[]): boolean { let h = false; for (const c of codes) { if (this.taps.delete(c)) h = true; if (this.keys.has(c)) h = true; } return h; }
   consume(): void { this.pressed.clear(); }
+  /** Forget taps made while a menu was open, so they do not turn into a dash when it closes. */
+  clearTaps(): void { this.taps.clear(); }
 }

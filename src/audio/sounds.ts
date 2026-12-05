@@ -89,7 +89,7 @@ export const SOUNDS: Record<string, Sound> = {
   heal: { gap: 0.15, layers: [{ wave: 'sine', f0: 523, f1: 523, dur: 0.16, gain: 0.12 }, { wave: 'sine', f0: 784, f1: 784, dur: 0.24, delay: 0.08, gain: 0.12 }] },
   relic: { gap: 0.25, layers: chime([783.99, 987.77, 1174.66, 1567.98], 0.12) },
   lob: { gap: 0.1, layers: [{ wave: 'sine', f0: 380, f1: 920, dur: 0.24, gain: 0.09 }] },
-  door: { gap: 0.3, layers: [{ wave: 'sawtooth', f0: 82, f1: 164, dur: 0.42, gain: 0.16, filter: 'lowpass', c0: 400, c1: 2400 }, { wave: 'sine', f0: 660, f1: 990, dur: 0.3, delay: 0.14, gain: 0.08 }] },
+  door: { gap: 0.3, layers: [{ wave: 'sawtooth', f0: 82, f1: 164, dur: 0.42, gain: 0.3, filter: 'lowpass', c0: 400, c1: 2400 }, { wave: 'sine', f0: 660, f1: 990, dur: 0.3, delay: 0.14, gain: 0.18 }] },
   // ---- bosses
   roar: { gap: 0.6, layers: [
     { wave: 'sawtooth', f0: 104, f1: 52, dur: 1.25, gain: 0.48, attack: 0.07, lfo: 27, lfoDepth: 15, drive: 5, filter: 'lowpass', c0: 1500, c1: 320 },
@@ -104,6 +104,20 @@ export const SOUNDS: Record<string, Sound> = {
   uiClick: { gap: 0.03, layers: [{ wave: 'square', f0: 700, f1: 700, dur: 0.028, gain: 0.07 }] },
   uiOpen: { gap: 0.05, layers: [{ wave: 'triangle', f0: 420, f1: 840, dur: 0.09, gain: 0.1 }] },
   uiBuy: { gap: 0.05, layers: chime([659.25, 987.77], 0.1) },
+  // ---- flow cues (played un-panned by the game layer)
+  roomClear: { gap: 0.4, layers: chime([523.25, 783.99], 0.11) },
+  wave: { gap: 0.3, layers: [{ wave: 'sawtooth', f0: 196, f1: 147, dur: 0.22, gain: 0.16, filter: 'lowpass', c0: 1400, c1: 500 }, { wave: 'square', f0: 98, f1: 98, dur: 0.12, gain: 0.1, filter: 'lowpass', c0: 700, c1: 700 }] },
+  revive: { gap: 1, layers: [{ wave: 'sawtooth', f0: 110, f1: 880, dur: 0.6, gain: 0.22, filter: 'lowpass', c0: 600, c1: 4200 }, ...chime([659.25, 987.77, 1318.5], 0.14).map(l => ({ ...l, delay: (l.delay ?? 0) + 0.35 }))] },
+  objStart: { gap: 0.5, layers: [{ wave: 'square', f0: 440, f1: 440, dur: 0.09, gain: 0.12, filter: 'lowpass', c0: 2200, c1: 2200 }, { wave: 'square', f0: 660, f1: 660, dur: 0.14, delay: 0.11, gain: 0.12, filter: 'lowpass', c0: 2200, c1: 2200 }] },
+  objTick: { gap: 0.2, layers: [{ wave: 'sine', f0: 1320, f1: 1320, dur: 0.07, gain: 0.16 }] },
+  objDone: { gap: 0.5, layers: chime([587.33, 880, 1174.66], 0.13) },
+  heartbeat: { gap: 0.85, layers: [{ wave: 'sine', f0: 62, f1: 44, dur: 0.11, gain: 0.42 }, { wave: 'sine', f0: 58, f1: 42, dur: 0.12, delay: 0.17, gain: 0.3 }] },
+  bossIntro: { gap: 1, layers: [{ wave: 'sine', f0: 70, f1: 34, dur: 1.3, gain: 0.5 }, { wave: 'noise', dur: 0.9, gain: 0.2, attack: 0.05, filter: 'lowpass', c0: 900, c1: 120 }] },
+  areaEnter: { gap: 1, layers: [{ wave: 'triangle', f0: 220, f1: 330, dur: 0.7, gain: 0.14, attack: 0.08 }, { wave: 'sine', f0: 110, f1: 110, dur: 0.9, gain: 0.2, attack: 0.05 }] },
+  victory: { gap: 1, layers: chime([523.25, 659.25, 783.99, 1046.5, 1318.5], 0.16).map(l => ({ ...l, delay: (l.delay ?? 0) * 1.6, dur: l.dur * 1.6 })) },
+  defeat: { gap: 1, layers: [{ wave: 'triangle', f0: 311.13, f1: 311.13, dur: 0.6, gain: 0.2, filter: 'lowpass', c0: 1400, c1: 500 }, { wave: 'triangle', f0: 233.08, f1: 220, dur: 1.1, delay: 0.32, gain: 0.22, filter: 'lowpass', c0: 1200, c1: 300 }, { wave: 'sine', f0: 77.78, f1: 73.42, dur: 1.4, delay: 0.32, gain: 0.3 }] },
+  unlock: { gap: 0.5, layers: [{ wave: 'sine', f0: 98, f1: 49, dur: 0.9, delay: 0.9, gain: 0.45 }, ...chime([783.99, 1174.66, 1567.98], 0.15).map(l => ({ ...l, delay: (l.delay ?? 0) + 0.95 }))] },
+  ending: { gap: 2, layers: [{ wave: 'sine', f0: 65.41, f1: 65.41, dur: 3.2, gain: 0.3, attack: 0.3 }, ...chime([261.63, 392, 523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98], 0.15).map(l => ({ ...l, delay: (l.delay ?? 0) * 3.4, dur: l.dur * 2.6 }))] },
   uiDeny: { gap: 0.08, layers: [{ wave: 'square', f0: 150, f1: 112, dur: 0.14, gain: 0.12, filter: 'lowpass', c0: 900, c1: 900 }] },
 };
 
@@ -135,7 +149,7 @@ export function soundFor(t: string, v = 0, s = '', a = 0): string | null {
     case 'door': return 'door';
     case 'bossRoar': case 'bossPhase': return 'roar';
     case 'bossDie': return 'bossDie';
-    case 'text': return s === 'GUARD BREAK' ? 'guardBreak' : null;
+    case 'text': return s === 'GUARD BREAK' ? 'guardBreak' : s === 'ROOM CLEAR' ? 'roomClear' : s.startsWith('WAVE') ? 'wave' : s === 'SECOND WIND' ? 'revive' : null;
     default: void a; return null; // spawn, casing
   }
 }

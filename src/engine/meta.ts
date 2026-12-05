@@ -10,7 +10,7 @@ import { BALANCE } from '../data/balance';
 export const SAVE_KEY = 'rogueventure.save.v1';
 const EXPORT_PREFIX = 'RV1';
 
-export interface Settings { master: number; sfx: number; music: number; muted: boolean; autoAim: boolean }
+export interface Settings { master: number; sfx: number; music: number; muted: boolean; autoAim: boolean; /** dynamic lighting pass */ lighting?: boolean; /** the first-boot briefing has been read */ seenIntro?: boolean }
 export interface SaveData {
   v: 1;
   shards: number; totalShards: number;
@@ -38,7 +38,7 @@ export function defaultSave(): SaveData {
     codex: { relics: [], duos: [] }, history: [],
     stats: { runs: 0, wins: 0, kills: 0, bestBiome: 0, fastestWin: 0, rooms: 0, bosses: 0, objectives: 0, elites: 0, originClears: 0 },
     seals: [], feats: [], originRun: true,
-    settings: { master: 0.8, sfx: 0.8, music: 0.5, muted: false, autoAim: false },
+    settings: { master: 0.8, sfx: 0.8, music: 0.5, muted: false, autoAim: false, lighting: true, seenIntro: false },
   };
 }
 
@@ -72,7 +72,7 @@ export function sanitize(raw: unknown): SaveData {
   d.feats = strs(r.feats, x => x in FEAT_BY_ID);
   d.originRun = r.originRun !== false;
   const t = r.settings ?? {};
-  d.settings = { master: num(t.master, 0.8, 0, 1), sfx: num(t.sfx, 0.8, 0, 1), music: num(t.music, 0.5, 0, 1), muted: t.muted === true, autoAim: t.autoAim === true };
+  d.settings = { master: num(t.master, 0.8, 0, 1), sfx: num(t.sfx, 0.8, 0, 1), music: num(t.music, 0.5, 0, 1), muted: t.muted === true, autoAim: t.autoAim === true, lighting: t.lighting !== false, seenIntro: t.seenIntro === true };
   return d;
 }
 

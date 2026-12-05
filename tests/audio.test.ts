@@ -41,6 +41,12 @@ describe('sound recipes', () => {
     expect(SOUNDS.roar.layers[0].lfo).toBeGreaterThan(0); expect(SOUNDS.roar.layers[0].dur).toBeGreaterThan(1);
     expect(soundFor('spawn')).toBeNull(); expect(soundFor('casing')).toBeNull();
   });
+  it('flow cues exist and room-flow text maps to them', () => {
+    for (const n of ['roomClear', 'wave', 'revive', 'objStart', 'objTick', 'objDone', 'heartbeat', 'bossIntro', 'areaEnter', 'victory', 'defeat', 'unlock', 'ending']) expect(SOUNDS[n], n).toBeDefined();
+    expect(soundFor('text', 0, 'ROOM CLEAR')).toBe('roomClear'); expect(soundFor('text', 0, 'WAVE 2')).toBe('wave'); expect(soundFor('text', 0, 'SECOND WIND')).toBe('revive');
+    expect(soundFor('text', 0, '+22 SHARDS')).toBeNull();
+    expect(SOUNDS.heartbeat.gap).toBeGreaterThan(0.5); // throttles itself; the game calls it every tick while health is low
+  });
   it('every name soundFor can return exists', () => {
     const types = ['shoot', 'hit', 'crit', 'kill', 'explode', 'dash', 'hurt', 'pickup', 'lightning', 'beam', 'slash', 'shield', 'deflect', 'bossPhase', 'bossRoar', 'bossDie', 'spawn', 'text', 'heal', 'casing', 'telegraph', 'freeze', 'relic', 'crate', 'zap', 'reload', 'charge', 'dodge', 'door'];
     for (const t of types) for (const v of [0, 1, 3, 4, 9, 50]) for (const s of ['', 'enemy', 'spin', 'player', 'frost', 'pulse', 'phys', 'GUARD BREAK']) { const n = soundFor(t, v, s); if (n) expect(SOUNDS[n], `${t}/${v}/${s}`).toBeDefined(); }
@@ -124,6 +130,9 @@ describe('audio engine', () => {
     for (let i = 0; i < 200 && switchedAt < 0; i++) { ctx.currentTime += 0.03; a.pump(); ctx.finish(); if (a.intensity === 2) switchedAt = (a as unknown as { step: number }).step; }
     expect(switchedAt).toBeGreaterThan(0); expect(a.tempo).toBe(bpmFor(2, 0));
     expect((switchedAt - 1) % STEPS_PER_BAR).toBeLessThan(4); // changed within the look-ahead of a bar start
+    // an immediate cut does not wait for the bar line and restarts on the downbeat
+    a.setIntensity(0, 0, true); for (let i = 0; i < 12 && a.intensity !== 0; i++) { ctx.currentTime += 0.03; a.pump(); ctx.finish(); }
+    expect(a.intensity).toBe(0); expect((a as unknown as { step: number }).step).toBeLessThan(8);
     ctx.state = 'suspended'; expect(a.pump()).toBe(0);
   });
 });

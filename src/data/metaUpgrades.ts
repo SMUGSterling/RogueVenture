@@ -26,5 +26,5 @@ export const HEAT: HeatDef[] = [
   { id: 'dmg', name: 'Lethality', desc: 'Enemies deal 14% more damage per rank.', max: 3, points: 1 },
   { id: 'healing', name: 'Scarcity', desc: 'All healing reduced by 25% per rank.', max: 2, points: 1 },
   { id: 'elites', name: 'Elite Surge', desc: 'Any enemy may spawn as an elite.', max: 2, points: 1 },
-  { id: 'extraPhase', name: 'Final Form', desc: 'Bosses gain a third, enraged phase at 25% health.', max: 1, points: 2 },
+  { id: 'extraPhase', name: 'Final Form', desc: 'Two-phase bosses gain a third, enraged phase at 25% health.', max: 1, points: 2 },
 ];

@@ -727,6 +727,7 @@ export class World {
       for (const e of this.enemies) if (e.alive && e.def.ai !== 'dummy') this.killEnemy(e, true);
       this.queue.length = 0;
       this.build.shards += BALANCE.objectives.bonusShards * this.build.stats.shardMult;
+      this.emit('text', p.x, p.y - 58, 0, 0, `+${Math.round(BALANCE.objectives.bonusShards * this.build.stats.shardMult)} OBJECTIVE BONUS`);
       this.roomClear();
       return;
     }

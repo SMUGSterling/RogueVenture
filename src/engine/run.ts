@@ -23,6 +23,8 @@ export interface RunOpts {
   origin?: boolean;
   /** relic ids that may be offered; omitted = every relic */
   relicPool?: readonly string[];
+  /** ticks a player already standing in a doorway when doors open must wait (or step out) before it triggers; 0 = none */
+  doorGrace?: number;
 }
 export interface RunSummary {
   seed: number; weapon: string; won: boolean;
@@ -46,6 +48,7 @@ export class Run {
   choice: Choice | null = null;
   private pending: Choice[] = [];
   private clearDelay = -1;
+  private doorGrace = 0; private doorHold = 0;
   private startQueue: Choice[] = [];
   rerolls: number;
   ticks = 0; roomsCleared = 0; bossesKilled = 0; kills = 0; dmgDealt = 0; dmgTaken = 0;
@@ -58,7 +61,7 @@ export class Run {
   dmgBy: Record<string, number> = {};
 
   constructor(o: RunOpts) {
-    this.seed = o.seed >>> 0;
+    this.seed = o.seed >>> 0; this.doorGrace = o.doorGrace ?? 0;
     this.rng = new Rng(hash32(this.seed ^ 0xa11ce));
     this.build = new Build(o.weaponId ?? 'rifle', o.meta ?? noMeta(), o.heat ?? noHeat());
     this.player = new Player();
@@ -108,7 +111,9 @@ export class Run {
       else if (--this.clearDelay <= 0) this.nextChoice();
     } else if (this.phase === 'doors') {
       const p = this.player, ds = this.doors;
-      for (let i = 0; i < ds.length; i++) if (dist2(p.x, p.y, ds[i].x, ds[i].y) < 42 * 42) { this.enterDoor(i); break; }
+      let at = -1;
+      for (let i = 0; i < ds.length; i++) if (dist2(p.x, p.y, ds[i].x, ds[i].y) < 42 * 42) { at = i; break; }
+      if (at < 0) this.doorHold = 0; else if (this.doorHold > 0) this.doorHold--; else this.enterDoor(at);
     }
   }
 
@@ -125,12 +130,12 @@ export class Run {
       this.pending.push(this.relicChoice('boss'));
       return;
     }
-    if (n.kind === 'elite') this.build.shards += 10 * this.build.stats.shardMult;
+    if (n.kind === 'elite') { this.build.shards += 10 * this.build.stats.shardMult; w.emit('text', this.player.x, this.player.y - 58, 0, 0, `+${Math.round(10 * this.build.stats.shardMult)} ELITE BONUS`); }
     switch (n.reward) {
       case 'relic': this.pending.push(this.relicChoice('relic')); break;
       case 'mod': { const c = this.modChoice(); if (c) this.pending.push(c); break; }
       case 'heal': this.pending.push(this.shopChoice()); break;
-      case 'shards': this.build.shards += B.shardRoom[Math.min(n.biome, B.shardRoom.length - 1)] * this.build.stats.shardMult; w.emit('text', this.player.x, this.player.y - 40, 0, 0, `+${B.shardRoom[Math.min(n.biome, B.shardRoom.length - 1)]} SHARDS`); break;
+      case 'shards': this.build.shards += B.shardRoom[Math.min(n.biome, B.shardRoom.length - 1)] * this.build.stats.shardMult; w.emit('text', this.player.x, this.player.y - 40, 0, 0, `+${Math.round(B.shardRoom[Math.min(n.biome, B.shardRoom.length - 1)] * this.build.stats.shardMult)} SHARDS`); break;
     }
   }
 
@@ -138,7 +143,12 @@ export class Run {
     if (this.node.kind === 'boss' && this.node.biome === this.lastBiome && this.world.cleared && !this.pending.length) { this.phase = 'victory'; return; }
     const c = this.pending.shift();
     if (c) { this.choice = c; this.phase = 'choice'; for (const o of c.options) if (o.kind === 'relic' && o.id) this.seen.add(o.id); }
-    else { this.choice = null; this.phase = 'doors'; this.world.emit('door', 0, 0); }
+    else {
+      this.choice = null; this.phase = 'doors'; this.world.emit('door', 0, 0);
+      // optional grace so a player standing in a doorway when the room clears still gets to choose
+      const p = this.player;
+      this.doorHold = this.doorGrace > 0 && this.doors.some(d => dist2(p.x, p.y, d.x, d.y) < 42 * 42) ? this.doorGrace : 0;
+    }
   }
 
   private pickRelics(n: number): ChoiceOption[] {

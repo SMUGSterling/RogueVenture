@@ -1,6 +1,6 @@
 // End-to-end smoke test: builds the game, serves the production bundle, and drives it in headless
 // Chromium the way a player would. Fails (exit 1) on any console error, page error, or broken step.
-// Writes verify_hub.png, verify_combat.png, verify_campaign.png and verify_draft.png to the repo root.
+// Writes verify_hub.png, verify_combat.png, verify_summary.png, verify_campaign.png and verify_draft.png to the repo root.
 //
 //   npm run verify
 //
@@ -49,6 +49,9 @@ try {
   console.log(`Driving ${url}`);
   await page.goto(url);
   check('game boots into the hub', await until(() => window.__game && window.__game.mode === 'hub' && window.__game.time > 0.3));
+  check('first boot shows the briefing', await until(() => window.__game.ui.modal === 'intro' && !!document.querySelector('[data-act="intro-ok"]'), 3000));
+  await page.keyboard.press('Enter');
+  check('Enter dismisses the briefing for good', await until(() => !window.__game.ui.modal && window.__game.save.settings.seenIntro === true, 3000));
   await page.mouse.move(640, 200);
   await page.waitForTimeout(600);
   await page.screenshot({ path: out('verify_hub.png') });
@@ -64,7 +67,8 @@ try {
   check('reached the Run Gate', atGate);
   await page.keyboard.press('KeyE');
   check('launch panel opens', await until(() => !!document.querySelector('[data-act="start"]'), 3000));
-  await page.click('[data-act="start"]');
+  check('the Descend button has focus, not the close button', await game(() => document.activeElement?.dataset?.act === 'start'));
+  await page.keyboard.press('Enter');
   check('run starts in a combat room', await until(() => window.__game.mode === 'run' && window.__game.run && window.__game.run.phase === 'combat'));
   check('audio context unlocked by the first gesture', await game(() => !!window.__game.audio && !!window.__game.audio.ctx));
 
@@ -98,11 +102,21 @@ try {
   if (after.mode === 'run' && after.alive) {
     await page.keyboard.press('Escape');
     check('Esc opens the pause menu', await until(() => !!document.querySelector('[data-act="abandon"]'), 3000));
+    await page.click('.slider input');
+    await page.keyboard.press('Escape');
+    check('Esc still resumes after touching a slider', await until(() => !window.__game.ui.modal, 3000));
+    await game(() => window.dispatchEvent(new Event('blur')));
+    check('losing window focus pauses the run', await until(() => window.__game.ui.modal === 'pause', 3000));
+    await game(() => { window.__game.run.roomsCleared = Math.max(1, window.__game.run.roomsCleared); });
+    await page.click('[data-act="abandon"]');
+    check('abandon asks for a second click', await game(() => window.__game.ui.modal === 'pause' && document.querySelector('[data-act="abandon"]').dataset.armed === '1'));
     await page.click('[data-act="abandon"]');
   }
   check('run summary appears', await until(() => !!document.querySelector('[data-act="hub"]'), 8000));
-  await page.click('[data-act="hub"]');
-  check('returns to the hub', await until(() => window.__game.mode === 'hub', 4000));
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: out('verify_summary.png') });
+  await page.keyboard.press('Enter');
+  check('Enter returns to the hub and does not reopen a panel', await until(() => window.__game.mode === 'hub', 4000) && await game(() => !window.__game.ui.modal));
   const m0 = await game(() => window.__game.save.settings.muted);
   await page.keyboard.press('KeyM');
   const mutedOn = await until(() => window.__game.save.settings.muted === true, 2000);

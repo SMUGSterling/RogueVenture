@@ -3,6 +3,8 @@ import type { World } from '../engine/world';
 import type { FxSink } from '../game';
 import { TAU } from '../engine/math';
 import { glow, sprite } from './sprites';
+import { RELIC_BY_ID } from '../data/relics';
+import { MOD_BY_ID } from '../data/weapons';
 import { DANGER, FONT, KIND_COLOR, MONO, PLAYER_COLOR, SHARD } from './palette';
 
 /** Particle kinds: 0 spark (velocity streak) · 1 ember (soft dot) · 2 casing (bounces, then stamps a decal) · 3 debris (square chip) */
@@ -27,6 +29,7 @@ export class Fx implements FxSink {
   intensity = 1;
   private parts: Particle[] = []; private free: Particle[] = [];
   private rings: Ring[] = []; private bolts: Bolt[] = []; private arcs: Arc[] = [];
+  private later: { t: number; x: number; y: number }[] = [];
   private floats: Float[] = []; private ghosts: Ghost[] = []; private glows: Light[] = [];
   // shake = damped spring kicked along the hit direction + decaying random trauma
   private sx = 0; private sy = 0; private svx = 0; private svy = 0; private trauma = 0;
@@ -46,7 +49,7 @@ export class Fx implements FxSink {
   reset(): void {
     for (const p of this.parts) this.free.push(p);
     this.parts.length = 0; this.rings.length = 0; this.bolts.length = 0; this.arcs.length = 0;
-    this.floats.length = 0; this.ghosts.length = 0; this.glows.length = 0;
+    this.floats.length = 0; this.ghosts.length = 0; this.glows.length = 0; this.later.length = 0;
     this.sx = this.sy = this.svx = this.svy = this.trauma = 0; this.shakeX = this.shakeY = 0; this.flash = 0;
     this.decalFor = null;
   }
@@ -209,12 +212,16 @@ export class Fx implements FxSink {
         this.float(e.x, e.y - 70, v >= 3 ? 'FINAL FORM' : 'PHASE 2', DANGER, 24, true);
         return this.stop(4);
       case 'bossRoar':
-        this.ring(e.x, e.y, 30, 460, 0.6, DANGER, 5); this.trauma = Math.min(1, this.trauma + 0.6);
+        this.ring(e.x, e.y, 30, 460, 0.6, DANGER, 5); this.ring(e.x, e.y, 20, 300, 0.45, '#ffffff', 2); this.trauma = Math.min(1, this.trauma + 0.6); this.light(e.x, e.y, 600, 0.5);
+        return 0;
+      case 'door':
+        for (const d of w.arena.doors) { this.ring(d.x, d.y, 10, 120, 0.5, '#ffffff', 3); this.burst(d.x, d.y + 20, 14, '#ffffff', 200, { ang: Math.PI / 2, spread: 1.6, life: 0.5 }); this.light(d.x, d.y, 300, 0.4); }
         return 0;
       case 'bossDie':
         for (let i = 0; i < 5; i++) this.ring(e.x, e.y, 10 + i * 12, 300 + i * 130, 0.5 + i * 0.16, i % 2 ? '#ffffff' : SHARD, 6);
         this.burst(e.x, e.y, 140, '#ffffff', 640, { life: 1.3, size: 3.4 }); this.burst(e.x, e.y, 60, SHARD, 380, { life: 1.6, size: 4, kind: 3 });
         this.trauma = 1; this.flash = Math.max(this.flash, 0.5 * this.intensity); this.light(e.x, e.y, 900, 0.8); this.scorch(e.x, e.y, v * 2.2);
+        for (let i = 1; i <= 5; i++) this.later.push({ t: i * 0.16, x: e.x + this.range(-90, 90), y: e.y + this.range(-90, 90) });
         return this.stop(4);
       case 'spawn':
         if (this.rnd() < 0.35) this.part(e.x + this.range(-v, v), e.y + this.range(-v, v), 0, -50, 0.4, 2, DANGER, 1, 0);
@@ -226,9 +233,12 @@ export class Fx implements FxSink {
         this.burst(e.x, e.y, 14, '#b08a55', 200, { life: 0.6, size: 4, kind: 3, drag: 4 }); this.scorch(e.x, e.y, v * 0.6);
         this.trauma = Math.min(1, this.trauma + 0.08);
         return 0;
-      case 'relic':
+      case 'relic': {
+        const nm = RELIC_BY_ID[e.s ?? '']?.name ?? MOD_BY_ID[e.s ?? '']?.name;
+        if (nm) this.float(e.x, e.y - 44, nm.toUpperCase(), '#ffd23c', 16, true);
         this.ring(e.x, e.y, 10, 130, 0.55, '#ffd23c', 4); this.burst(e.x, e.y, 26, '#ffd23c', 240, { life: 0.8, kind: 1, drag: 2 }); this.light(e.x, e.y, 320, 0.4);
         return 0;
+      }
       case 'charge':
         this.ring(e.x, e.y, 46, 12, 0.22, '#f3a6ff', 3);
         return 0;
@@ -239,6 +249,7 @@ export class Fx implements FxSink {
         this.burst(e.x, e.y, 6, DANGER, 160, { ang: -Math.PI / 2, spread: 0.7, life: 0.4 });
         return 0;
       case 'text':
+        if (e.s === 'ROOM CLEAR' && w.kind === 'boss') return 0; // the boss banner covers it
         this.float(e.x, e.y, e.s ?? '', e.c ?? '#ffffff', 16, true);
         return 0;
       default:
@@ -251,6 +262,13 @@ export class Fx implements FxSink {
     this.ensureDecals(w);
     if (dt <= 0) return;
     this.t += dt; this.stopCd -= dt;
+    // staggered secondary blasts after a boss dies
+    for (let i = this.later.length - 1; i >= 0; i--) {
+      const l = this.later[i];
+      if ((l.t -= dt) > 0) continue;
+      this.later.splice(i, 1);
+      this.ring(l.x, l.y, 8, 150, 0.4, '#ffffff', 4); this.burst(l.x, l.y, 36, SHARD, 420, { life: 0.8, size: 3 }); this.light(l.x, l.y, 380, 0.3); this.trauma = Math.min(1, this.trauma + 0.35);
+    }
     // dash afterimages
     const p = w.player;
     if (p.alive && p.dashT > 0) { this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.022; if (this.ghosts.length < 24) this.ghosts.push({ x: p.x, y: p.y, ang: p.aim, life: 0.3 }); } }

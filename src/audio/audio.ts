@@ -24,6 +24,7 @@ export class AudioEngine implements AudioSink {
   private level = 0; private biome = 0; private pendLevel = 0; private pendBiome = 0;
   private step = 0; private nextTime = 0; private bpm = bpmFor(0, 0);
   private timer: ReturnType<typeof setInterval> | null = null;
+  private cut = false;
   private curves = new Map<number, Float32Array>();
 
   constructor(private make: () => Ctx | null = defaultContext) {}
@@ -38,7 +39,11 @@ export class AudioEngine implements AudioSink {
       const comp = c.createDynamicsCompressor();
       comp.threshold.value = -14; comp.knee.value = 18; comp.ratio.value = 5; comp.attack.value = 0.004; comp.release.value = 0.18;
       this.master = c.createGain(); this.sfx = c.createGain(); this.music = c.createGain();
-      this.sfx.connect(this.master); this.music.connect(this.master); this.master.connect(comp); comp.connect(c.destination);
+      // bus compressor, then a trim and a brick-wall limiter so a dense fight can never clip the output
+      const trim = c.createGain(); trim.gain.value = 0.8;
+      const limiter = c.createDynamicsCompressor();
+      limiter.threshold.value = -3; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.001; limiter.release.value = 0.08;
+      this.sfx.connect(this.master); this.music.connect(this.master); this.master.connect(comp); comp.connect(trim); trim.connect(limiter); limiter.connect(c.destination);
       const len = Math.floor(c.sampleRate * 1.5);
       this.noise = c.createBuffer(1, len, c.sampleRate);
       const d = this.noise.getChannelData(0);
@@ -60,8 +65,19 @@ export class AudioEngine implements AudioSink {
     set(this.master, s.muted ? 0 : s.master); set(this.sfx, s.sfx); set(this.music, s.music * 0.7);
   }
 
-  /** 0 hub · 1 combat · 2 boss. Layer and tempo changes land on the next bar so the loop never stumbles. */
-  setIntensity(level: 0 | 1 | 2, biome: number): void { this.pendLevel = level; this.pendBiome = biome; }
+  /**
+   * 0 hub · 1 combat · 2 boss. Layer and tempo changes land on the next bar so the loop never stumbles;
+   * `immediate` cuts to the new section on the next step instead (run start, boss entrance, death).
+   */
+  setIntensity(level: 0 | 1 | 2, biome: number, immediate = false): void {
+    if (level === this.pendLevel && biome === this.pendBiome) return;
+    this.pendLevel = level; this.pendBiome = biome; if (immediate) this.cut = true;
+  }
+  /** Stop the audio clock while the tab is hidden, so the score does not stutter through timer throttling. */
+  suspend(): void { if (this.ctx?.state === 'running') void this.ctx.suspend().catch(() => {}); }
+  resume(): void { if (this.ctx?.state === 'suspended') void this.ctx.resume().catch(() => {}); }
+  /** Play a named recipe centred at full volume (HUD and flow cues). */
+  cue(name: string, vol = 1): void { this.play(name, vol, 1, 0); }
   get intensity(): number { return this.level; }
   get tempo(): number { return this.bpm; }
 
@@ -71,8 +87,9 @@ export class AudioEngine implements AudioSink {
     const name = soundFor(e.t, e.v ?? 0, e.s ?? '', e.a ?? 0);
     if (!name) return;
     const p = w.player, dx = e.x - p.x, dy = e.y - p.y, dist = Math.hypot(dx, dy);
-    const pan = Math.max(-0.8, Math.min(0.8, dx / 520));
-    let vol = Math.max(0.25, 1 - dist / 1300), pitch = 1;
+    const flat = e.t === 'door' || e.t === 'text' || e.t === 'relic'; // interface-like cues are not placed in the world
+    const pan = flat ? 0 : Math.max(-0.8, Math.min(0.8, dx / 520));
+    let vol = flat ? 1 : Math.max(0.25, 1 - dist / 1300), pitch = 1;
     if (e.t === 'explode') vol *= Math.min(1.3, 0.5 + (e.v ?? 100) / 160);
     else if (e.t === 'beam') { vol *= 0.6 + (e.a ?? 0) * 0.5; pitch = 1.15 - (e.a ?? 0) * 0.25; }
     else if (e.t === 'kill' && e.s !== 'player') pitch = Math.max(0.6, 1.5 - (e.v ?? 12) / 30);
@@ -141,9 +158,11 @@ export class AudioEngine implements AudioSink {
     if (this.nextTime < c.currentTime - 0.3) this.nextTime = c.currentTime + 0.05; // tab was asleep: resync instead of machine-gunning the backlog
     let n = 0;
     while (this.nextTime < c.currentTime + LOOKAHEAD) {
-      if (this.step % STEPS_PER_BAR === 0 && (this.level !== this.pendLevel || this.biome !== this.pendBiome)) {
+      if ((this.cut || this.step % STEPS_PER_BAR === 0) && (this.level !== this.pendLevel || this.biome !== this.pendBiome)) {
         this.level = this.pendLevel; this.biome = this.pendBiome; this.bpm = bpmFor(this.level, this.biome);
+        if (this.cut) this.step = 0; // start the new section on its downbeat
       }
+      this.cut = false;
       for (const note of musicStep(this.step, this.level, this.biome)) this.note(note, this.nextTime);
       this.nextTime += stepSeconds(this.bpm); this.step++; n++;
     }
@@ -168,15 +187,15 @@ export class AudioEngine implements AudioSink {
     b.start(t, (this.step * 0.037) % 1); b.stop(t + dur + 0.02);
   }
   private note(n: Note, t: number): void {
-    const hz = midiHz(n.midi), dur = n.len * stepSeconds(this.bpm), v = n.vel;
+    const hz = midiHz(n.midi), dur = n.len * stepSeconds(this.bpm), v = n.vel, hub = this.level === 0;
     switch (n.voice) {
       case 'kick': this.tone('sine', 150, 42, t, 0.2, 0.9 * v); break;
       case 'snare': this.hiss(t, 0.14, 0.34 * v, 'bandpass', 1900); this.tone('triangle', 210, 130, t, 0.09, 0.25 * v); break;
       case 'hat': this.hiss(t, 0.04, 0.13 * v, 'highpass', 7200); break;
       case 'bass': this.tone('sawtooth', hz, hz, t, dur * 0.95, 0.34 * v, 520 + this.level * 260); this.tone('sine', hz / 2, hz / 2, t, dur * 0.95, 0.3 * v); break;
-      case 'arp': this.tone(this.level === 0 ? 'sine' : 'square', hz, hz, t, Math.max(0.09, dur * 0.9), (this.level === 0 ? 0.2 : 0.085) * v, this.level === 0 ? 0 : 2600); break;
+      case 'arp': this.tone(this.level === 0 ? 'sine' : 'square', hz, hz, t, Math.max(0.09, dur * 0.9), (hub ? 0.36 : 0.085) * v, hub ? 0 : 2600); break;
       case 'lead': this.tone('sawtooth', hz, hz, t, dur * 0.95, 0.13 * v, 3400, 0.012); this.tone('sawtooth', hz * 1.006, hz * 1.006, t, dur * 0.95, 0.09 * v, 3400, 0.012); break;
-      case 'pad': this.tone('triangle', hz, hz, t, dur * 1.02, 0.075 * v, 0, dur * 0.3); this.tone('sine', hz * 1.004, hz * 1.004, t, dur * 1.02, 0.06 * v, 0, dur * 0.3); break;
+      case 'pad': { const pg = hub ? 2.8 : 1, at = dur * (hub ? 0.15 : 0.3); this.tone('triangle', hz, hz, t, dur * 1.02, 0.075 * v * pg, 0, at); this.tone('sine', hz * 1.004, hz * 1.004, t, dur * 1.02, 0.06 * v * pg, 0, at); break; }
     }
   }
 }

@@ -184,6 +184,28 @@ describe('run state machine', () => {
     r.build.shards = 100; expect(r.choose(2)).toBe(true);
     expect(r.build.shards).toBe(100 - BALANCE.rewards.shop.maxHpCost); expect(r.build.stats.maxHp).toBe(BALANCE.player.hp + BALANCE.rewards.shop.maxHpGain);
   });
+  it('door grace is opt-in: a player parked in a doorway gets a beat to step out, and the default is unchanged', () => {
+    const park = (doorGrace?: number) => {
+      const r = new Run({ seed: 11, doorGrace });
+      const anyRun = r as unknown as { phase: string; nextChoice(): void; pending: unknown[] };
+      r.world.cleared = true; anyRun.pending.length = 0;
+      const d = r.doors[0]; r.player.x = d.x; r.player.y = d.y + 20;
+      anyRun.nextChoice();
+      expect(r.phase).toBe('doors');
+      return r;
+    };
+    const plain = park(), first = plain.node;
+    plain.step(emptyInput()); expect(plain.node).not.toBe(first); // engine default: the door triggers at once (what the sim plays)
+    const held = park(60), node = held.node;
+    for (let i = 0; i < 30; i++) held.step(emptyInput());
+    expect(held.node).toBe(node); // still choosing
+    for (let i = 0; i < 40; i++) held.step(emptyInput());
+    expect(held.node).not.toBe(node); // the hold releases on its own, so nobody can get stuck
+    const out = park(600), n2 = out.node;
+    out.player.y += 200; out.step(emptyInput()); expect(out.node).toBe(n2);
+    const d = out.doors[0]; out.player.x = d.x; out.player.y = d.y + 20; out.step(emptyInput());
+    expect(out.node).not.toBe(n2); // stepping out and back in enters immediately
+  });
   it('death ends the run and reports a summary', () => {
     const r = new Run({ seed: 8 });
     r.player.hp = 1; r.world.hurtPlayer(50, 0, 0); r.player.iframes = 0; r.world.hurtPlayer(50, 0, 0);

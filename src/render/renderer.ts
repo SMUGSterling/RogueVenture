@@ -16,6 +16,8 @@ export interface Scene {
   /** real seconds, for ambient animation */
   time: number;
   autoAim: boolean; shards: number;
+  /** station id → short badge text (something to buy, something new) */
+  badges?: Record<string, string>;
 }
 /** Optional juice layer (particles, decals, shake). Implemented in render/fx.ts. */
 export interface FxLayer {
@@ -26,6 +28,11 @@ export interface FxLayer {
   lights(add: (x: number, y: number, r: number, color: string) => void): void;
 }
 
+type DoorNode = { kind: string; reward: string; objective: string };
+const doorGlyph = (n: DoorNode): string => n.kind === 'boss' ? '☠' : n.kind === 'event' ? '?' : n.reward === 'relic' ? '◈' : n.reward === 'mod' ? '⚙' : n.reward === 'heal' ? '✚' : '◆';
+/** Second line under a door: what kind of fight is behind it. */
+const doorSub = (n: DoorNode): { text: string; color: string } | null =>
+  n.kind === 'elite' ? { text: '★ ELITE', color: '#ffd23c' } : n.objective === 'survive' ? { text: '⧖ SURVIVAL · +◆', color: '#ffd23c' } : n.objective === 'uplink' ? { text: '◎ UPLINK · +◆', color: '#5cff8a' } : null;
 const PROJ_COLOR = ['#8ff3ff', SHARD, '#ffb347', DANGER, '#9be24a', '#ffd9a0', '#f3a6ff', '#8ff3ff', '#ffffff'];
 
 export class Renderer {
@@ -36,6 +43,13 @@ export class Renderer {
   private floor: HTMLCanvasElement | null = null;
   private floorFor: Arena | null = null;
   private lightCv: HTMLCanvasElement;
+  // presentation-only state: banner, room fade, eased boss bar
+  private bn: { text: string; sub: string; color: string; t: number; dur: number } | null = null;
+  private fade = 0; private lastT = 0; private bossK = 0;
+
+  /** Full-width announcement (boss names, new areas, victory). */
+  banner(text: string, sub = '', color = '#ffffff', dur = 2.4): void { this.bn = { text, sub, color, t: 0, dur }; }
+  clearBanner(): void { this.bn = null; }
   private lc: CanvasRenderingContext2D;
 
   constructor(public canvas: HTMLCanvasElement) {
@@ -90,6 +104,16 @@ export class Renderer {
       }
       c.globalAlpha = 0.07; c.lineWidth = 3;
       for (let i = 0; i < 9; i++) { c.beginPath(); const x0 = (i * 173) % a.w; c.moveTo(x0, 0); c.bezierCurveTo(x0 + 120, a.h * 0.3, x0 - 140, a.h * 0.6, x0 + 60, a.h); c.stroke(); }
+    } else if (a.biome >= 3) {
+      // origin: a sunburst of signal rays over broken orbits
+      const cx = a.w / 2, cy = a.h * 0.42;
+      c.globalAlpha = 0.07;
+      for (let i = 0; i < 48; i++) { const an = i * TAU / 48, r0 = i % 2 ? 150 : 70; c.beginPath(); c.moveTo(cx + Math.cos(an) * r0, cy + Math.sin(an) * r0); c.lineTo(cx + Math.cos(an) * 1300, cy + Math.sin(an) * 1300); c.stroke(); }
+      c.globalAlpha = 0.11; c.lineWidth = 2;
+      for (let k = 0; k < 7; k++) { c.setLineDash([40 + k * 22, 26 + k * 9]); c.beginPath(); c.arc(cx, cy, 110 + k * 95, k * 0.7, k * 0.7 + TAU); c.stroke(); }
+      c.setLineDash([]); c.lineWidth = 1;
+      c.globalAlpha = 0.55; c.fillStyle = B.accent;
+      for (let i = 0; i < 120; i++) { const x = (i * 7919) % a.w, y = (i * 104729) % a.h; if (i % 5 === 0) { c.fillRect(x - 3, y, 7, 1); c.fillRect(x, y - 3, 1, 7); } else c.fillRect(x, y, 1, 1); }
     } else {
       // void: concentric lattice + starfield
       c.globalAlpha = 0.08;
@@ -115,7 +139,8 @@ export class Renderer {
   draw(s: Scene): void {
     const c = this.c, w = s.world, a = w.arena, p = w.player, fx = this.fx;
     const snap = this.floorFor !== a;
-    if (snap) this.buildFloor(a);
+    const dt = Math.max(0, Math.min(0.1, s.time - this.lastT)); this.lastT = s.time;
+    if (snap) { this.buildFloor(a); this.fade = 0.3; this.bossK = 0; }
     this.updateCamera(w, snap);
     const ox = Math.round(VIEW_W / 2 - this.camX + (fx?.shakeX ?? 0)), oy = Math.round(VIEW_H / 2 - this.camY + (fx?.shakeY ?? 0));
     c.setTransform(1, 0, 0, 1, 0, 0);
@@ -130,6 +155,12 @@ export class Renderer {
       if (h.kind === 'lava') {
         const pulse = 0.55 + 0.15 * Math.sin(s.time * 3 + h.x);
         c.fillStyle = `rgba(255,90,20,${pulse * 0.55})`; c.fillRect(h.x, h.y, h.w, h.h);
+        // drifting hazard stripes, so a pool never reads as a wall
+        c.save(); c.beginPath(); c.rect(h.x, h.y, h.w, h.h); c.clip();
+        c.strokeStyle = 'rgba(255,200,90,0.16)'; c.lineWidth = 6;
+        const off = (s.time * 18) % 28;
+        for (let x = h.x - h.h - 28 + off; x < h.x + h.w; x += 28) { c.beginPath(); c.moveTo(x, h.y + h.h); c.lineTo(x + h.h, h.y); c.stroke(); }
+        c.restore();
         c.strokeStyle = '#ffb347'; c.lineWidth = 2; c.shadowColor = '#ff5a14'; c.shadowBlur = 14; c.strokeRect(h.x + 1, h.y + 1, h.w - 2, h.h - 2); c.shadowBlur = 0;
         c.fillStyle = 'rgba(255,220,120,0.5)';
         for (let i = 0; i < 4; i++) { const bx = h.x + ((i * 53 + s.time * 14) % h.w), by = h.y + ((i * 31 + Math.sin(s.time * 2 + i) * 8 + h.h) % h.h); c.fillRect(bx, by, 3, 3); }
@@ -203,11 +234,14 @@ export class Renderer {
     if (ob && ob.kind === 'uplink' && !w.cleared) {
       // uplink pad: ring fills clockwise with progress, pulses while the player is inside
       const k = ob.t / ob.total, col = ob.inside ? '#5cff8a' : '#ffd23c';
-      c.globalAlpha = 0.1 + (ob.inside ? 0.06 * Math.sin(s.time * 8) + 0.06 : 0); c.fillStyle = col; c.beginPath(); c.arc(ob.x, ob.y, ob.r, 0, TAU); c.fill();
+      c.globalAlpha = ob.inside ? 0.16 + 0.06 * Math.sin(s.time * 8) : 0.13 + 0.05 * Math.sin(s.time * 3); c.fillStyle = col; c.beginPath(); c.arc(ob.x, ob.y, ob.r, 0, TAU); c.fill();
       c.globalAlpha = 0.5; c.strokeStyle = col; c.lineWidth = 2; c.setLineDash([10, 8]); c.beginPath(); c.arc(ob.x, ob.y, ob.r, 0, TAU); c.stroke(); c.setLineDash([]);
       c.globalAlpha = 1; c.lineWidth = 6; c.beginPath(); c.arc(ob.x, ob.y, ob.r - 6, -Math.PI / 2, -Math.PI / 2 + TAU * k); c.stroke();
-      c.fillStyle = col; c.font = `700 13px ${FONT}`; c.textAlign = 'center'; c.fillText('UPLINK', ob.x, ob.y + 4); c.textAlign = 'left';
+      if (!ob.inside) { const q = 1 - ((s.time * 0.8) % 1); c.globalAlpha = 0.5 * (1 - q); c.lineWidth = 2; c.beginPath(); c.arc(ob.x, ob.y, ob.r * (0.35 + 0.65 * q), 0, TAU); c.stroke(); c.globalAlpha = 1; }
+      c.fillStyle = col; c.font = `700 13px ${FONT}`; c.textAlign = 'center'; c.fillText('UPLINK', ob.x, ob.y - 2);
+      c.font = `700 16px ${MONO}`; c.fillText(`${Math.floor(k * 100)}%`, ob.x, ob.y + 18); c.textAlign = 'left';
     }
+    if (w.kind === 'event') this.drawShrine(a.w / 2, a.h / 2, s.time);
     fx?.drawUnder(c);
     for (const e of w.enemies) if (e.alive) this.drawEnemy(e, s);
     this.drawPlayer(s);
@@ -240,7 +274,7 @@ export class Renderer {
       g.addColorStop(0, 'rgba(255,0,30,0)'); g.addColorStop(1, `rgba(255,0,30,${0.22 + 0.1 * Math.sin(s.time * 6)})`);
       c.fillStyle = g; c.fillRect(0, 0, VIEW_W, VIEW_H);
     }
-    this.drawHud(s);
+    this.drawHud(s, dt);
   }
 
   private drawLighting(s: Scene, ox: number, oy: number): void {
@@ -300,22 +334,25 @@ export class Renderer {
     const c = this.c, d = e.def;
     if (e.state === 'spawn') {
       const k = Math.max(0, Math.min(1, e.timer / 0.85));
-      c.strokeStyle = d.color; c.lineWidth = 2; c.globalAlpha = 0.9 - k * 0.5;
-      c.beginPath(); c.arc(e.x, e.y, e.r + k * 34, 0, TAU); c.stroke();
+      c.strokeStyle = d.color; c.lineWidth = e.boss ? 4 : 2; c.globalAlpha = 0.9 - k * 0.5;
+      c.beginPath(); c.arc(e.x, e.y, e.r + k * (e.boss ? 150 : 34), 0, TAU); c.stroke();
+      if (e.boss) { c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.5 * (1 - k); const g = glow(d.color, 150); c.drawImage(g, e.x - g.width / 2, e.y - g.height / 2); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 0.9 - k * 0.5; c.beginPath(); c.arc(e.x, e.y, e.r + k * 80, 0, TAU); c.stroke(); }
       c.setLineDash([4, 6]); c.beginPath(); c.arc(e.x, e.y, e.r + 4, s.time * 4, s.time * 4 + TAU); c.stroke(); c.setLineDash([]);
       c.globalAlpha = 1; return;
     }
     if (d.ai === 'phantom' && e.state === 'attack') return;
     const shape = e.boss ? e.boss.id : d.shape;
-    const img = sprite(shape, d.color, e.r, e.flash > 0);
+    // bosses keep their silhouette under fire: the hit flash is an additive pulse, not a white swap
+    const img = sprite(shape, d.color, e.r, e.flash > 0 && !e.boss);
     c.save(); c.translate(e.x, e.y);
     if (e.elite) { c.strokeStyle = '#ffd23c'; c.lineWidth = 2; c.setLineDash([5, 4]); c.beginPath(); c.arc(0, 0, e.r + 9, -s.time * 2, -s.time * 2 + TAU); c.stroke(); c.setLineDash([]); }
     if (e.boss && e.invuln > 0) { c.strokeStyle = '#ffffff'; c.lineWidth = 3; c.globalAlpha = 0.5 + 0.5 * Math.sin(s.time * 30); c.beginPath(); c.arc(0, 0, e.r + 16 + 20 * (1 - e.invuln / 1.6), 0, TAU); c.stroke(); c.globalAlpha = 1; }
     let sc = 1;
     if (e.state === 'windup') sc = 1 + 0.1 * Math.abs(Math.sin(s.time * 22));
-    c.rotate(d.ai === 'fabricator' ? s.time : e.facing); c.scale(sc, sc);
+    c.rotate(d.ai === 'fabricator' ? s.time : e.boss?.id === 'origin' ? s.time * 0.35 : e.facing); c.scale(sc, sc);
     c.drawImage(img, -img.width / 2, -img.height / 2);
-    if (e.state === 'windup' && e.flash <= 0) { c.globalAlpha = 0.35 + 0.3 * Math.sin(s.time * 22); c.globalCompositeOperation = 'lighter'; const wi = sprite(shape, d.color, e.r, true); c.drawImage(wi, -wi.width / 2, -wi.height / 2); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; }
+    if (e.boss && e.flash > 0) { c.globalAlpha = Math.min(1, e.flash / 0.1) * 0.55; c.globalCompositeOperation = 'lighter'; const wi = sprite(shape, d.color, e.r, true); c.drawImage(wi, -wi.width / 2, -wi.height / 2); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; }
+    if (e.state === 'windup' && (e.flash <= 0 || e.boss)) { c.globalAlpha = 0.35 + 0.3 * Math.sin(s.time * 22); c.globalCompositeOperation = 'lighter'; const wi = sprite(shape, d.color, e.r, true); c.drawImage(wi, -wi.width / 2, -wi.height / 2); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; }
     if (d.ai === 'shield' && e.stun <= 0 && e.freeze <= 0) { c.strokeStyle = '#d8fff2'; c.lineWidth = 4; c.shadowColor = '#5cf2c0'; c.shadowBlur = 10; c.beginPath(); c.arc(0, 0, e.r + 7, -1.05, 1.05); c.stroke(); c.shadowBlur = 0; }
     c.restore();
     if (e.freeze > 0) { c.fillStyle = 'rgba(140,220,255,0.45)'; c.strokeStyle = '#d6f4ff'; c.lineWidth = 2; c.beginPath(); c.arc(e.x, e.y, e.r + 4, 0, TAU); c.fill(); c.stroke(); }
@@ -323,6 +360,7 @@ export class Renderer {
     if (e.burn > 0) { c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.7; const g = glow('#ff7a3c', e.r * 1.6); c.drawImage(g, e.x - g.width / 2, e.y - g.height / 2 - 3 + Math.sin(s.time * 20 + e.id) * 2); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; }
     if (e.stun > 0) { c.fillStyle = '#ffe14a'; for (let i = 0; i < 3; i++) { const a = s.time * 6 + i * TAU / 3; c.fillRect(e.x + Math.cos(a) * (e.r + 4) - 2, e.y - e.r - 8 + Math.sin(a) * 3, 4, 4); } }
     if (e.vuln > 0) { c.strokeStyle = '#c08bff'; c.lineWidth = 1.5; c.strokeRect(e.x - e.r - 5, e.y - e.r - 5, e.r * 2 + 10, e.r * 2 + 10); }
+    if (d.ai === 'dummy' && s.stations) { c.fillStyle = 'rgba(255,255,255,0.55)'; c.font = `600 10px ${FONT}`; c.textAlign = 'center'; c.fillText(d.name.toUpperCase(), e.x, e.y + e.r + 18); c.textAlign = 'left'; }
     if (!e.boss && e.hp < e.maxHp && d.ai !== 'dummy') {
       const bw = Math.max(24, e.r * 2.2), k = Math.max(0, e.hp / e.maxHp);
       c.fillStyle = 'rgba(0,0,0,0.7)'; c.fillRect(e.x - bw / 2 - 1, e.y - e.r - 13, bw + 2, 5);
@@ -348,8 +386,9 @@ export class Renderer {
     }
     const blink = p.iframes > 0 && p.dashIf <= 0 && Math.floor(s.time * 24) % 2 === 0;
     const img = sprite('player', PLAYER_COLOR, p.r, p.flash > 0);
+    c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.3; { const g = glow(PLAYER_COLOR, 28); c.drawImage(g, p.x - g.width / 2, p.y - g.height / 2); } c.globalCompositeOperation = 'source-over';
     c.save(); c.translate(p.x, p.y); c.rotate(p.aim);
-    c.globalAlpha = blink ? 0.35 : p.dashT > 0 ? 0.75 : 1;
+    c.globalAlpha = blink ? 0.6 : p.dashT > 0 ? 0.75 : 1;
     if (p.dashT > 0) c.scale(1.35, 0.75);
     c.drawImage(img, -img.width / 2, -img.height / 2);
     c.restore(); c.globalAlpha = 1;
@@ -382,7 +421,8 @@ export class Renderer {
       c.fillText(boss ? '☠' : n.kind === 'event' ? '?' : n.reward === 'relic' ? '◈' : n.reward === 'mod' ? '⚙' : n.reward === 'heal' ? '✚' : '◆', d.x, 60);
       c.font = `700 13px ${FONT}`;
       c.fillStyle = '#fff'; c.fillText(boss ? 'BOSS' : n.kind === 'event' ? 'SHRINE' : REWARD_LABEL[n.reward], d.x, 102);
-      if (n.kind === 'elite') { c.fillStyle = '#ffd23c'; c.font = `700 11px ${FONT}`; c.fillText('★ ELITE', d.x, 118); }
+      const sub = doorSub(n);
+      if (sub) { c.fillStyle = sub.color; c.font = `700 11px ${FONT}`; c.fillText(sub.text, d.x, 118); }
     }
     c.textAlign = 'left';
   }
@@ -400,6 +440,12 @@ export class Renderer {
       c.fillStyle = st.color; c.font = `700 30px ${FONT}`; c.fillText(st.glyph, st.x, st.y + 11);
       c.fillStyle = '#fff'; c.font = `700 14px ${FONT}`; c.fillText(st.name.toUpperCase(), st.x, st.y + 66);
       if (near) { c.fillStyle = st.color; c.font = `600 13px ${FONT}`; c.fillText(`[E] ${st.hint}`, st.x, st.y - 54); }
+      const badge = s.badges?.[st.id];
+      if (badge) {
+        c.font = `700 11px ${FONT}`;
+        const bw = c.measureText(badge).width + 14, bx = st.x + 30, by = st.y - 40 + Math.sin(s.time * 4 + st.x) * 2;
+        c.fillStyle = '#ffd23c'; c.fillRect(bx - bw / 2, by - 9, bw, 18); c.fillStyle = '#10131c'; c.fillText(badge, bx, by + 4);
+      }
     }
     c.textAlign = 'left';
   }
@@ -411,7 +457,44 @@ export class Renderer {
     c.strokeStyle = 'rgba(255,255,255,0.25)'; c.lineWidth = 1; c.strokeRect(x - 1.5, y - 1.5, w + 3, h + 3);
   }
 
-  private drawHud(s: Scene): void {
+  /** Off-screen pointer: an arrow on the screen edge toward a world position. */
+  private edgeArrow(wx: number, wy: number, col: string, label: string): void {
+    const c = this.c, sx = wx - this.camX + VIEW_W / 2, sy = wy - this.camY + VIEW_H / 2;
+    if (sx > 40 && sx < VIEW_W - 40 && sy > 40 && sy < VIEW_H - 40) return;
+    const x = Math.max(46, Math.min(VIEW_W - 46, sx)), y = Math.max(120, Math.min(VIEW_H - 90, sy)), an = Math.atan2(sy - y, sx - x);
+    c.save(); c.translate(x, y); c.rotate(an); c.fillStyle = col; c.shadowColor = col; c.shadowBlur = 10;
+    c.beginPath(); c.moveTo(16, 0); c.lineTo(-8, 10); c.lineTo(-3, 0); c.lineTo(-8, -10); c.closePath(); c.fill(); c.restore();
+    c.fillStyle = col; c.font = `700 10px ${FONT}`; c.textAlign = 'center'; c.fillText(label, x, y + 24);
+  }
+
+  /** Doors are above the view: show each one's reward as a chip on the top edge. */
+  private drawDoorChips(s: Scene): void {
+    const c = this.c, run = s.run!, doors = s.world.arena.doors, next = run.nextNodes;
+    c.textAlign = 'center';
+    for (let i = 0; i < doors.length; i++) {
+      const n = next[i]; if (!n) continue;
+      const boss = n.kind === 'boss', col = boss ? DANGER : n.kind === 'event' ? '#c08bff' : REWARD_COLOR[n.reward];
+      const x = VIEW_W / 2 + (i - (doors.length - 1) / 2) * 172, sub = doorSub(n); // a centred row, in door order, clear of the corner HUD
+      c.fillStyle = 'rgba(4,6,14,0.8)'; c.fillRect(x - 78, 12, 156, sub ? 58 : 44);
+      c.strokeStyle = col; c.lineWidth = 2; c.strokeRect(x - 77, 13, 154, sub ? 56 : 42);
+      c.fillStyle = col; c.font = `700 12px ${FONT}`; c.fillText('▲', x, 26 - 2 * Math.abs(Math.sin(s.time * 4 + i)));
+      c.fillStyle = '#fff'; c.font = `700 13px ${FONT}`; c.fillText(`${doorGlyph(n)} ${boss ? 'BOSS' : n.kind === 'event' ? 'SHRINE' : REWARD_LABEL[n.reward]}`, x, 46);
+      if (sub) { c.fillStyle = sub.color; c.font = `700 11px ${FONT}`; c.fillText(sub.text, x, 62); }
+    }
+    c.fillStyle = 'rgba(255,255,255,0.85)'; c.font = `600 13px ${FONT}`; c.fillText('Room clear. Head up to a door.', VIEW_W / 2, 92);
+  }
+
+  private drawShrine(x: number, y: number, t: number): void {
+    const c = this.c, col = '#c08bff';
+    c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.5 + 0.2 * Math.sin(t * 2); c.drawImage(glow(col, 150), x - 150, y - 150); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+    c.strokeStyle = col; c.lineWidth = 2; c.shadowColor = col; c.shadowBlur = 16; c.fillStyle = '#0a0714';
+    for (let k = 0; k < 2; k++) { c.save(); c.translate(x, y); c.rotate(t * (k ? -0.4 : 0.25)); const r = k ? 34 : 58; c.setLineDash(k ? [] : [14, 10]); c.beginPath(); for (let i = 0; i < 4; i++) { const a = i * TAU / 4; i ? c.lineTo(Math.cos(a) * r, Math.sin(a) * r) : c.moveTo(Math.cos(a) * r, Math.sin(a) * r); } c.closePath(); if (k) c.fill(); c.stroke(); c.restore(); }
+    c.setLineDash([]); c.shadowBlur = 0;
+    c.fillStyle = col; c.font = `700 30px ${FONT}`; c.textAlign = 'center'; c.fillText('?', x, y + 11);
+    c.fillStyle = 'rgba(255,255,255,0.7)'; c.font = `700 12px ${FONT}`; c.fillText('FORGOTTEN SHRINE', x, y + 86); c.textAlign = 'left';
+  }
+
+  private drawHud(s: Scene, dt: number): void {
     const c = this.c, w = s.world, p = w.player, b = w.build, st = b.stats, wd = b.weapon;
     c.textBaseline = 'alphabetic'; c.textAlign = 'left';
     // health
@@ -453,6 +536,9 @@ export class Renderer {
     if (s.autoAim) { c.fillStyle = '#ffd23c'; c.font = `700 11px ${FONT}`; c.fillText('AUTO-AIM', 236, wy + 20); }
     // relics
     c.textAlign = 'center';
+    // fade the corner chips while the doors are on screen underneath them
+    const dim = !!s.run && s.run.phase === 'doors' && 120 + Math.round(VIEW_H / 2 - this.camY) > 0;
+    if (dim) c.globalAlpha = 0.25;
     let rx = VIEW_W - 34, ry = 34;
     for (let i = 0; i < b.relics.length; i++) {
       const r = RELIC_BY_ID[b.relics[i]], col = TAG_COLOR[r.tags[0]];
@@ -465,34 +551,70 @@ export class Renderer {
     c.textAlign = 'right';
     let dy = ry + (b.relics.length % 9 === 0 ? 0 : 32) + 2;
     for (const d of DUOS) if (b.duos.has(d.id)) { c.fillStyle = '#ffd23c'; c.font = `700 11px ${FONT}`; c.fillText(`✦ ${d.name.toUpperCase()}`, VIEW_W - 22, dy); dy += 15; }
-    // room / biome
+    c.globalAlpha = 1;
+    // top-centre strip: area + room pips, then one of boss bar / objective / door prompt
     c.textAlign = 'center';
     if (s.run) {
-      const n = s.run.node, B = BIOMES[n.biome];
-      c.fillStyle = B.color; c.font = `700 14px ${FONT}`;
-      c.fillText(`${B.name.toUpperCase()}`, VIEW_W / 2, 30);
-      for (let i = 0; i < 6; i++) {
-        const x = VIEW_W / 2 - 50 + i * 20;
-        c.fillStyle = i < n.depth ? B.color : i === n.depth ? '#fff' : 'rgba(255,255,255,0.2)';
-        if (i === 5) { c.font = `700 12px ${FONT}`; c.fillText('☠', x, 50); } else { c.beginPath(); c.arc(x, 46, i === n.depth ? 5 : 3.5, 0, TAU); c.fill(); }
+      const run = s.run, n = run.node, B = BIOMES[Math.min(n.biome, BIOMES.length - 1)], doors = run.phase === 'doors';
+      const boss = w.boss && w.boss.alive ? w.boss : null, o = w.objective && !w.cleared ? w.objective : null;
+      const oy = Math.round(VIEW_H / 2 - this.camY);
+      const doorsVisible = doors && 120 + oy > 0;
+      if (!doorsVisible) {
+        const ph = boss ? 84 : o ? 92 : doors ? 0 : 46, pw = boss ? 580 : o ? 330 : 240;
+        if (ph) {
+          c.fillStyle = 'rgba(4,6,14,0.62)'; c.fillRect(VIEW_W / 2 - pw / 2, 10, pw, ph);
+          c.globalAlpha = 0.35; c.strokeStyle = B.color; c.lineWidth = 1; c.strokeRect(VIEW_W / 2 - pw / 2 + 0.5, 10.5, pw - 1, ph - 1); c.globalAlpha = 1;
+          c.fillStyle = B.color; c.font = `700 14px ${FONT}`;
+          c.fillText(B.name.toUpperCase(), VIEW_W / 2, 30);
+          for (let i = 0; i < 6; i++) {
+            const x = VIEW_W / 2 - 50 + i * 20;
+            c.fillStyle = i < n.depth ? B.color : i === n.depth ? '#fff' : 'rgba(255,255,255,0.25)';
+            if (i === 5) { c.font = `700 12px ${FONT}`; c.fillText('☠', x, 50); } else { c.beginPath(); c.arc(x, 46, i === n.depth ? 5 : 3.5, 0, TAU); c.fill(); }
+            if (i === n.depth && i < 5) { c.strokeStyle = '#fff'; c.lineWidth = 1; c.beginPath(); c.arc(x, 46, 8, 0, TAU); c.stroke(); }
+          }
+        }
       }
-      const boss = w.boss;
-      if (boss && boss.alive && boss.state !== 'spawn') {
-        const bw = 520, bx = VIEW_W / 2 - bw / 2, by = VIEW_H - 46;
-        this.bar(bx, by, bw, 12, boss.hp / boss.maxHp, boss.invuln > 0 ? '#ffffff' : boss.def.color);
+      if (boss) {
+        const bw = 520, bx = VIEW_W / 2 - bw / 2, by = 74;
+        const target = boss.state === 'spawn' ? 1 : boss.hp / boss.maxHp;
+        this.bossK += (target - this.bossK) * (boss.state === 'spawn' ? 0.04 : 0.25);
+        this.bar(bx, by, bw, 12, this.bossK, boss.invuln > 0 ? '#ffffff' : boss.def.color);
         const marks = boss.boss && boss.boss.phases.length >= 3 ? [0.66, 0.33] : b.heat.extraPhase > 0 ? [0.5, 0.25] : [0.5];
         c.fillStyle = '#000'; for (const m of marks) c.fillRect(bx + bw * m - 1, by - 2, 2, 16);
-        c.fillStyle = '#fff'; c.font = `700 14px ${FONT}`; c.fillText(`${boss.boss!.name.toUpperCase()} — PHASE ${boss.phase}`, VIEW_W / 2, by - 10);
+        c.fillStyle = '#fff'; c.font = `700 13px ${FONT}`; c.fillText(`${boss.boss!.name.toUpperCase()} · PHASE ${boss.phase}`, VIEW_W / 2, by - 8);
+      } else if (o) {
+        const left = Math.ceil(o.total - o.t), k = o.t / o.total, bw = 280, bx = VIEW_W / 2 - bw / 2;
+        const urgent = o.kind === 'survive' && left <= 5;
+        const label = o.kind === 'survive' ? `SURVIVE · ${left}s` : o.inside ? `UPLINK · ${Math.floor(k * 100)}%` : o.t <= 0 ? 'UPLINK · STAND ON THE PAD' : 'UPLINK · RETURN TO THE PAD';
+        this.bar(bx, 62, bw, 10, k, o.kind === 'survive' ? '#ffd23c' : o.inside ? '#5cff8a' : '#ff7a3c');
+        c.fillStyle = urgent ? '#5cff8a' : '#fff'; c.font = `700 ${urgent ? 16 + Math.round(2 * Math.abs(Math.sin(s.time * 6))) : 14}px ${MONO}`; c.fillText(label, VIEW_W / 2, 93);
+        if (o.kind === 'uplink' && !o.inside) this.edgeArrow(o.x, o.y, '#ffd23c', 'PAD');
       }
-      const o = w.objective;
-      if (o && !w.cleared) {
-        const left = Math.ceil(o.total - o.t), k = o.t / o.total, bw = 260, bx = VIEW_W / 2 - bw / 2;
-        const label = o.kind === 'survive' ? `SURVIVE · ${left}s` : o.inside ? `UPLINK · ${Math.floor(k * 100)}%` : 'UPLINK · RETURN TO THE PAD';
-        this.bar(bx, 66, bw, 8, k, o.kind === 'survive' ? '#ffd23c' : o.inside ? '#5cff8a' : '#ff7a3c');
-        c.fillStyle = '#fff'; c.font = `700 13px ${FONT}`; c.textAlign = 'center'; c.fillText(label, VIEW_W / 2, 92);
+      if (doors) {
+        if (doorsVisible) { c.fillStyle = 'rgba(255,255,255,0.85)'; c.font = `600 14px ${FONT}`; c.fillText('Walk into a door to choose your next room', VIEW_W / 2, 150 + Math.max(0, oy)); }
+        else this.drawDoorChips(s);
       }
-      if (s.run.phase === 'doors') { c.fillStyle = 'rgba(255,255,255,0.85)'; c.font = `600 14px ${FONT}`; c.fillText('Choose a door ▲', VIEW_W / 2, 74); }
     }
+    // banner
+    const bn = this.bn;
+    if (bn) {
+      bn.t += dt;
+      if (bn.t >= bn.dur) this.bn = null;
+      else {
+        const k = Math.min(1, bn.t / 0.25) * Math.min(1, (bn.dur - bn.t) / 0.4), y = 250;
+        c.globalAlpha = k * 0.78; c.fillStyle = '#04060e'; c.fillRect(0, y - 62, VIEW_W, bn.sub ? 112 : 92);
+        c.globalAlpha = k; c.fillStyle = bn.color; c.fillRect(VIEW_W / 2 - 300 * k, y - 62, 600 * k, 2); c.fillRect(VIEW_W / 2 - 300 * k, y + (bn.sub ? 48 : 28), 600 * k, 2);
+        c.textAlign = 'center'; c.shadowColor = bn.color; c.shadowBlur = 18;
+        c.font = `800 40px ${FONT}`; c.fillStyle = '#fff';
+        const txt = bn.text.toUpperCase().split('').join(' '), slide = (1 - Math.min(1, bn.t / 0.25)) * 30;
+        c.fillText(txt, VIEW_W / 2 - slide, y);
+        c.shadowBlur = 0;
+        if (bn.sub) { c.font = `600 15px ${FONT}`; c.fillStyle = bn.color; c.fillText(bn.sub.toUpperCase().split('').join(' '), VIEW_W / 2 + slide, y + 30); }
+        c.globalAlpha = 1;
+      }
+    }
+    // room fade-in
+    if (this.fade > 0) { c.fillStyle = `rgba(0,0,0,${Math.min(1, this.fade / 0.3)})`; c.fillRect(0, 0, VIEW_W, VIEW_H); this.fade -= dt; }
     c.textAlign = 'left';
   }
 }
