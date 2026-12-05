@@ -25,8 +25,8 @@ const hurtName = (id: string) => BOSSES[id]?.name ?? ENEMIES[id]?.name ?? HURT_B
 /** What one more rank of an upgrade changes, read off the real bonus function so the text cannot drift from the rules. */
 const BONUS_FMT: Record<string, (v: number | boolean) => string> = {
   hp: v => `+${v} max health`, dmg: v => `+${Math.round(+v * 100)}% damage`, armor: v => `${Math.round(+v * 100)}% damage reduction`, dashCharges: v => `${1 + +v} dash charges`,
-  rerolls: v => `${v} reroll${v === 1 ? '' : 's'} per run`, startRelic: v => v ? 'Owned' : 'Not owned', shardMult: v => `+${Math.round(+v * 100)}% Shards`, clearHeal: v => `${(+v * 100).toFixed(1).replace('.0', '')}% heal per room`,
-  revives: v => `${v} revive per run`, crit: v => `+${Math.round(+v * 100)}% crit chance`, speed: v => `+${Math.round(+v * 100)}% move speed`, startShards: v => `◆ ${v} at run start`, startMod: v => v ? 'Owned' : 'Not owned',
+  rerolls: v => `${v} reroll${v === 1 ? '' : 's'} per run`, startRelic: v => v ? 'Relic draft at run start' : 'No starting draft', shardMult: v => `+${Math.round(+v * 100)}% Shards`, clearHeal: v => `${(+v * 100).toFixed(1).replace('.0', '')}% heal per room`,
+  revives: v => `${v} revive per run`, crit: v => `+${Math.round(+v * 100)}% crit chance`, speed: v => `+${Math.round(+v * 100)}% move speed`, startShards: v => `◆ ${v} at run start`, startMod: v => v ? 'Mod draft at run start' : 'No starting draft',
 };
 export interface SummaryExtra { dmgBy: Record<string, number>; abandoned: boolean; node: { biome: number; depth: number } }
 
@@ -48,6 +48,8 @@ export class UI {
     });
     // keep Tab inside the open dialog
     root.addEventListener('keydown', e => {
+      // a held Enter must not auto-repeat the focused button (buying, picking, dismissing)
+      if (e.repeat && e.key === 'Enter' && (e.target as HTMLElement).closest?.('button')) { e.preventDefault(); return; }
       if (e.key !== 'Tab' || !this.modal) return;
       const f = [...this.layer.querySelectorAll<HTMLElement>('button:not([disabled]), input, textarea')];
       if (!f.length) return;
@@ -97,6 +99,8 @@ export class UI {
     if (old) panel.scrollTop = scroll;
     const again = key ? this.layer.querySelector<HTMLElement>(key) : null;
     const target = again && !(again as HTMLButtonElement).disabled ? again : again?.parentElement?.querySelector<HTMLElement>('button:not([disabled]):not(.x)')
+      // on a re-render never jump to an unrelated action: the next Enter would trigger it
+      ?? (old ? this.layer.querySelector<HTMLElement>('.x') : null)
       ?? this.layer.querySelector<HTMLElement>('[autofocus]') ?? this.layer.querySelector<HTMLElement>('button:not([disabled]):not(.x)') ?? this.layer.querySelector<HTMLElement>('button');
     target?.focus({ preventScroll: !!old });
   }
@@ -225,7 +229,7 @@ export class UI {
     const relics = b.relics.map(id => RELIC_BY_ID[id]).map(d => `<article class="entry r${d.rarity}"><b>${esc(d.name)}</b><div>${tagChips(d.tags)}</div><p>${esc(d.desc)}</p></article>`).join('');
     return `<h3>${esc(b.weapon.name)} · ${b.relics.length} relics · ${b.mods.length} mods</h3>` +
       (b.duos.size ? `<p class="gold">${DUOS.filter(d => b.duos.has(d.id)).map(d => `✦ ${esc(d.name)}: ${esc(d.desc)}`).join('<br>')}</p>` : '') +
-      (mods.length ? `<p>${mods.map(id => `⚙ <b>${esc(MOD_BY_ID[id]?.name ?? id)}</b>${b.modCount(id) > 1 ? ` ×${b.modCount(id)}` : ''}`).join(' · ')}</p>` : '') +
+      (mods.length ? `<p>${mods.map(id => `<span class="nw">⚙ <b>${esc(MOD_BY_ID[id]?.name ?? id)}</b>${b.modCount(id) > 1 ? ` ×${b.modCount(id)}` : ''}</span>`).join(' · ')}</p>` : '') +
       (relics ? `<div class="grid two">${relics}</div>` : `<p class="note">No relics yet. Doors marked ◈ lead to one.</p>`) +
       `<p class="note">Seed ${r.seed}</p>`;
   }
@@ -358,7 +362,7 @@ export class UI {
     const g = this.g, s = this.save, au = g.audio;
     switch (a) {
       case 'panel': this.openPanel(arg); break;
-      case 'close': au?.ui('click'); this.close(); break;
+      case 'close': au?.ui('click'); this.close(); g.input.consume(); break;
       case 'buy': if (Meta.buyUpgrade(s, arg)) { au?.ui('buy'); g.persist(); g.refreshHub(); this.openPanel('forge'); } else au?.ui('deny'); break;
       case 'unlock':
         if (Meta.unlockWeapon(s, arg)) {
@@ -394,7 +398,7 @@ export class UI {
       }
       case 'reset':
         if (el && el.dataset.armed !== '1') { el.dataset.armed = '1'; el.textContent = 'Click again to erase'; break; }
-        g.save = Meta.defaultSave(); g.save.settings.seenIntro = true; g.persist(); g.enterHub(); this.toast('Save reset');
+        g.save = Meta.defaultSave(); g.save.settings.seenIntro = true; g.renderer.lighting = true; g.persist(); g.enterHub(); this.toast('Save reset');
         break;
     }
   }

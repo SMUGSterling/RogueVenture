@@ -461,10 +461,10 @@ export class Renderer {
   private edgeArrow(wx: number, wy: number, col: string, label: string): void {
     const c = this.c, sx = wx - this.camX + VIEW_W / 2, sy = wy - this.camY + VIEW_H / 2;
     if (sx > 40 && sx < VIEW_W - 40 && sy > 40 && sy < VIEW_H - 40) return;
-    const x = Math.max(46, Math.min(VIEW_W - 46, sx)), y = Math.max(120, Math.min(VIEW_H - 90, sy)), an = Math.atan2(sy - y, sx - x);
+    const x = Math.max(46, Math.min(VIEW_W - 46, sx)), y = Math.max(120, Math.min(sx < 340 ? VIEW_H - 120 : VIEW_H - 90, sy)), an = Math.atan2(sy - y, sx - x);
     c.save(); c.translate(x, y); c.rotate(an); c.fillStyle = col; c.shadowColor = col; c.shadowBlur = 10;
     c.beginPath(); c.moveTo(16, 0); c.lineTo(-8, 10); c.lineTo(-3, 0); c.lineTo(-8, -10); c.closePath(); c.fill(); c.restore();
-    c.fillStyle = col; c.font = `700 10px ${FONT}`; c.textAlign = 'center'; c.fillText(label, x, y + 24);
+    c.fillStyle = col; c.font = `700 10px ${FONT}`; c.textAlign = 'center'; c.fillText(label, x, y > VIEW_H - 140 ? y - 16 : y + 24);
   }
 
   /** Doors are above the view: show each one's reward as a chip on the top edge. */

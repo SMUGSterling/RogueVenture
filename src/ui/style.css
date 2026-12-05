@@ -22,7 +22,7 @@ button.big { font-size: 1.2em; padding: 0.6em 1.4em; }
 .hubbar .brand b { font-weight: 800; color: #fff; }
 .hubbar button { text-align: left; font-size: 0.85em; }
 .help { position: absolute; bottom: 0.7em; right: 1.2em; font-size: 0.78em; color: rgba(255, 255, 255, 0.72); background: rgba(0, 0, 0, 0.55); padding: 0.3em 0.9em; border-radius: 1em; white-space: nowrap; pointer-events: none !important; }
-.toast { position: absolute; top: 12%; left: 50%; transform: translate(-50%, -0.6em); background: rgba(8, 14, 24, 0.92); border: 1px solid var(--cy); padding: 0.4em 1.1em; border-radius: 0.3em; opacity: 0; transition: opacity 0.2s, transform 0.2s; pointer-events: none !important; }
+.toast { position: absolute; bottom: 14%; left: 50%; transform: translate(-50%, 0.6em); background: rgba(8, 14, 24, 0.92); border: 1px solid var(--cy); padding: 0.4em 1.1em; border-radius: 0.3em; opacity: 0; transition: opacity 0.2s, transform 0.2s; pointer-events: none !important; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 
 .scrim { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(4, 8, 16, 0.72), rgba(0, 0, 0, 0.9)); display: grid; place-items: center; animation: fade 0.16s ease-out; }
@@ -104,7 +104,8 @@ textarea { width: 100%; background: #05070c; color: #cfe8ff; border: 1px solid v
 .grid.feats .entry.done b { color: #5cff8a; }
 .entry .reward { color: #7dffd6; font-size: 0.85em; }
 .ending { border: 1px solid #ff5ad1; border-radius: 0.5em; padding: 0.8em 1.2em; margin: 0.8em 0; background: rgba(255, 90, 209, 0.08); line-height: 1.5; }
-.ending p { opacity: 0; animation: fade 1.2s ease-out forwards; margin: 0.7em 0 !important; font-size: 1em !important; color: #e9eef7 !important; }
+.nw { white-space: nowrap; }
+.ending p { animation: fade 1.2s ease-out backwards; margin: 0.7em 0 !important; font-size: 1em !important; color: #e9eef7 !important; }
 .ending-stats { justify-content: center; margin-top: 0.8em; } .credit { text-align: center; margin-top: 0.9em !important; letter-spacing: 0.08em; }
 
 /* polish pass */

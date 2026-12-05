@@ -211,8 +211,18 @@ describe('campaign: seals, The Origin, feats', () => {
   it('counted feats report progress that agrees with their check', () => {
     const s = M.defaultSave();
     for (const f of FEATS) if (f.progress) { const [n, N] = f.progress(s); expect(N, f.id).toBeGreaterThan(0); expect(n, f.id).toBeLessThan(N); expect(f.check(s, summary()), f.id).toBe(false); }
-    s.stats.kills = 1000; s.stats.runs = 10; s.weapons = ['rifle', 'blade', 'lance', 'drones'];
-    for (const id of ['kills1k', 'runs10', 'arsenal']) { const f = FEAT_BY_ID[id], [n, N] = f.progress!(s); expect(n).toBeGreaterThanOrEqual(N); expect(f.check(s, summary())).toBe(true); }
+    // each counted feat: one short of its target fails, the target itself passes, and progress tracks both
+    const fill = (k: number): typeof s => {
+      const x = M.defaultSave(), w = ['rifle', 'blade', 'lance', 'drones'];
+      x.seals = w.slice(0, Math.min(4, k)); x.weapons = w.slice(0, Math.max(1, Math.min(4, k))); x.codex.relics = RELICS.slice(0, k).map(r => r.id);
+      x.stats.objectives = x.stats.elites = x.stats.runs = x.stats.kills = x.stats.bosses = k;
+      return x;
+    };
+    for (const f of FEATS) if (f.progress) {
+      const N = f.progress(s)[1], lo = fill(N - 1), hi = fill(N);
+      expect(f.progress(lo), f.id).toEqual([N - 1, N]); expect(f.check(lo, summary()), f.id).toBe(false);
+      expect(f.progress(hi), f.id).toEqual([N, N]); expect(f.check(hi, summary()), f.id).toBe(true);
+    }
     expect(FEAT_BY_ID.codexAll.progress!(s)[1]).toBe(RELICS.length);
   });
   it('display settings persist and default sensibly on older saves', () => {

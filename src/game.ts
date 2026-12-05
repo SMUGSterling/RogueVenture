@@ -46,7 +46,7 @@ export class Game {
   time = 0; hitstop = 0;
   private last = 0; private endTimer = -1; private lastPhase = ''; private seedCounter = (Date.now() ^ 0x5f3759df) >>> 0;
   private inp: Input = emptyInput();
-  private abandoned = false; private lastBiome = -1; private objSec = -1; private objLive = false; private taught = false;
+  private abandoned = false; private lastBiome = -1; private objSec = -1; private objLive = false; private taught = false; private bossName = '';
   badges: Record<string, string> = {};
   errors: string[] = [];
 
@@ -161,14 +161,14 @@ export class Game {
   private enterRoom(): void {
     const r = this.run; if (!r) return;
     const w = r.world, n = r.node, B = BIOMES[Math.min(n.biome, BIOMES.length - 1)], au = this.audio;
-    this.objSec = -1; this.objLive = !!w.objective;
+    this.objSec = -1; this.objLive = !!w.objective; this.bossName = n.kind === 'boss' && w.boss?.boss ? w.boss.boss.name : '';
     if (n.kind === 'boss' && w.boss?.boss) {
       const b = w.boss;
-      this.renderer.banner(b.boss!.name, b.boss!.title, b.def.color, 2.6);
+      this.renderer.banner(b.boss!.name, b.boss!.title, b.def.color, 1.6);
       const e: FxEvent = { t: 'bossRoar', x: b.x, y: b.y };
       this.fx?.handle(e, w); au?.handle(e, w); au?.cue('bossIntro');
     } else if (n.biome !== this.lastBiome) {
-      this.renderer.banner(B.name, n.biome >= 3 ? 'Beyond the last Seal' : `Area ${n.biome + 1} of ${r.dungeon.biomes}`, B.color, 2.2);
+      this.renderer.banner(B.name, n.biome >= 3 ? 'Beyond the last Seal' : `Area ${n.biome + 1} of ${r.dungeon.biomes}`, B.color, 1.5);
       if (this.lastBiome >= 0) au?.cue('areaEnter');
     } else if (w.objective) {
       const o = w.objective;
@@ -211,7 +211,7 @@ export class Game {
     for (const e of w.fx) {
       if (this.fx) this.hitstop = Math.max(this.hitstop, this.fx.handle(e, w));
       this.audio?.handle(e, w);
-      if (e.t === 'bossDie' && w.boss?.boss) this.renderer.banner(`${w.boss.boss.name} destroyed`, '', '#ffd23c', 2);
+      if (e.t === 'bossDie' && this.bossName) this.renderer.banner(`${this.bossName} destroyed`, '', '#ffd23c', 2);
       else if (e.t === 'hurt' && !this.taught && this.run && this.save.stats.runs === 0) { this.taught = true; this.ui.toast('Tip: dashing (Space) passes straight through bullets'); }
     }
     // the queue is cosmetic output: consume it so a paused or finished world can never replay it
