@@ -17,7 +17,7 @@ button.primary:hover:not(:disabled) { background: linear-gradient(180deg, #ff7a9
 button.danger { border-color: rgba(255, 79, 122, 0.6); color: #ffb3c5; }
 button.big { font-size: 1.2em; padding: 0.6em 1.4em; }
 
-.hubbar { position: absolute; top: 5.2em; left: 1.4em; display: flex; flex-direction: column; gap: 0.35em; align-items: stretch; }
+.hubbar { position: absolute; top: 6.6em; left: 1.4em; display: flex; flex-direction: column; gap: 0.35em; align-items: stretch; }
 .hubbar .brand { letter-spacing: 0.22em; font-weight: 300; color: var(--cy); margin-bottom: 0.3em; text-shadow: 0 0 0.8em rgba(77, 232, 255, 0.7); }
 .hubbar .brand b { font-weight: 800; color: #fff; }
 .hubbar button { text-align: left; font-size: 0.85em; }

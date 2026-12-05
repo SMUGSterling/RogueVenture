@@ -1,5 +1,6 @@
 import { Game } from './game';
 import { Fx } from './render/fx';
+import { AudioEngine } from './audio/audio';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ui = document.getElementById('ui') as HTMLElement;
@@ -13,5 +14,5 @@ const store = {
 
 const game = new Game(canvas, ui, store);
 (window as unknown as { __game: Game }).__game = game;
-game.attach(new Fx(), null);
+game.attach(new Fx(), new AudioEngine());
 game.start();

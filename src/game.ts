@@ -111,7 +111,7 @@ export class Game {
     }
     i.fire = k.left || k.down('KeyJ');
     i.alt = k.right || k.down('KeyK');
-    i.dash = k.down('Space', 'ShiftLeft', 'ShiftRight');
+    i.dash = k.downOrTapped('Space', 'ShiftLeft', 'ShiftRight');
     return i;
   }
 
