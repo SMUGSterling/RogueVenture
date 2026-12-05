@@ -124,7 +124,7 @@ export function volley(w: World, mult: number, echo: boolean): void {
       const es = w.enemies;
       for (let i = 0, n = es.length; i < n; i++) {
         const e = es[i];
-        if (e.alive && e.state !== 'spawn' && inCone(e.x, e.y, e.r, p.x, p.y, p.aim, half, R)) w.hitEnemy(e, d.dmg * mult, { knock: 150, blockable: true });
+        if (e.alive && e.state !== 'spawn' && inCone(e.x, e.y, e.r, p.x, p.y, p.aim, half, R)) w.hitEnemy(e, d.dmg * mult, { knock: 90, blockable: true });
       }
       deflect(w, R + 10, half + 0.2, p.aim);
       for (const o of w.arena.obstacles) {
