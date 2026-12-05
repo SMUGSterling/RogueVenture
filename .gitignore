@@ -1,0 +1,4 @@
+node_modules
+dist
+.sim-build
+*.log
