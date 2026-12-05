@@ -1,5 +1,7 @@
 # RogueVenture
 
+**Play it:** https://smugsterling.github.io/RogueVenture/
+
 A browser-based top-down action roguelite. TypeScript, Canvas 2D and Web Audio; every sprite, particle, sound effect and music loop is generated at runtime. No game framework, no image or audio assets, four dev dependencies (`typescript`, `vite`, `vitest`, `@types/node`).
 
 Three areas (Sunken Foundry, Overgrown Spire, Void Core), each five rooms and a two-phase boss, plus a fourth, The Origin, that opens late in the campaign. Between rooms you pick a door by its reward. Between runs you spend Shards in a playable Hub.
@@ -12,6 +14,8 @@ A run takes 5 to 15 minutes. Beating the game takes a weekend: see [Campaign](#c
 npm install
 npm run dev        # http://localhost:5173
 ```
+
+Every push to `feat/action-roguelite` runs the tests, builds, and deploys to GitHub Pages (`.github/workflows/pages.yml`).
 
 ## Controls
 
