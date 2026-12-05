@@ -80,7 +80,7 @@ export class Game {
 
   startRun(seed?: number): void {
     this.seedCounter = (Math.imul(this.seedCounter, 1664525) + 1013904223) >>> 0;
-    this.run = new Run({ seed: seed ?? this.seedCounter, weaponId: this.save.selectedWeapon, meta: Meta.metaBonuses(this.save), heat: { ...this.save.heat } });
+    this.run = new Run({ seed: seed ?? this.seedCounter, weaponId: this.save.selectedWeapon, ...Meta.runOptions(this.save) });
     this.mode = 'run'; this.world = this.run.world; this.lastPhase = ''; this.endTimer = -1;
     this.fx?.reset();
     this.ui.showRun();

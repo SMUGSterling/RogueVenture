@@ -5,6 +5,7 @@ import * as Meta from '../engine/meta';
 import { UPGRADES, HEAT } from '../data/metaUpgrades';
 import { WEAPONS, WEAPON_IDS, MOD_BY_ID } from '../data/weapons';
 import { RELICS, RELIC_BY_ID, DUOS } from '../data/relics';
+import { FEATS, FEAT_BY_ID, RELIC_LOCKS } from '../data/feats';
 import { BIOMES } from '../data/bosses';
 import { BALANCE } from '../data/balance';
 import { TAG_COLOR } from '../render/palette';
@@ -120,10 +121,11 @@ export class UI {
         <h3>Duo Synergies</h3><div class="grid duo">` + DUOS.map(d => `<article class="entry ${gd.has(d.id) ? '' : 'unk'}"><b>✦ ${esc(d.name)}</b><div>${tagChips(d.tags)}</div><p>${esc(d.desc)}</p></article>`).join('') +
         `</div><h3>Relics</h3><div class="grid">` + RELICS.map(r => got.has(r.id)
           ? `<article class="entry r${r.rarity}"><b>${esc(r.name)}</b><div>${tagChips(r.tags)}</div><p>${esc(r.desc)}</p></article>`
-          : `<article class="entry unk"><b>???</b><div>${tagChips(r.tags)}</div><p>Undiscovered</p></article>`).join('') + `</div>`;
+          : `<article class="entry unk"><b>???</b><div>${tagChips(r.tags)}</div><p>${r.id in RELIC_LOCKS && !s.feats.includes(RELIC_LOCKS[r.id]) ? `Locked · Feat: ${esc(FEAT_BY_ID[RELIC_LOCKS[r.id]].name)}` : 'Undiscovered'}</p></article>`).join('') + `</div>`;
     } else if (id === 'archive') {
       const st = s.stats;
-      body = head('Archive', 'Run history') +
+      const feats = `<h3>Feats <small>${s.feats.length} / ${FEATS.length}</small></h3><div class="grid feats">` + FEATS.map(f => { const done = s.feats.includes(f.id); return `<article class="entry ${done ? 'done' : 'unk'}"><b>${done ? '✔' : '○'} ${esc(f.name)}</b><p>${esc(f.desc)}</p><p class="reward">◆ ${f.shards}${f.relic ? ` · unlocks ${done ? esc(RELIC_BY_ID[f.relic].name) : 'a relic'}` : ''}</p></article>`; }).join('') + `</div>`;
+      body = head('Archive', `Feats ${s.feats.length}/${FEATS.length} · Seals ${s.seals.length}/4${Meta.gameBeaten(s) ? ' · The Origin defeated' : ''}`) + feats + `<h3>Run history</h3>` +
         `<div class="tracker"><span>Runs <b>${st.runs}</b></span><span>Wins <b>${st.wins}</b></span><span>Kills <b>${st.kills}</b></span><span>Fastest win <b>${st.fastestWin ? fmtTime(st.fastestWin) : '—'}</b></span><span>Lifetime Shards <b>${s.totalShards}</b></span></div>` +
         (s.history.length ? `<table><thead><tr><th>Result</th><th>Weapon</th><th>Reached</th><th>Rooms</th><th>Kills</th><th>Relics</th><th>Heat</th><th>Time</th><th>Shards</th></tr></thead><tbody>` +
           s.history.map(h => `<tr class="${h.won ? 'win' : ''}"><td>${h.won ? 'VICTORY' : 'Defeat'}</td><td>${esc(WEAPONS[h.weapon]?.name ?? h.weapon)}</td><td>${esc(BIOMES[h.biomeReached - 1]?.name ?? '')}</td><td>${h.roomsCleared}</td><td>${h.kills}</td><td>${h.relics.length}</td><td>${h.heat}</td><td>${fmtTime(h.seconds)}</td><td>◆ ${h.shards}</td></tr>`).join('') + `</tbody></table>`
@@ -143,9 +145,20 @@ export class UI {
             <div class="btns"><button data-act="export">Export</button><button data-act="import">Import</button><button class="danger" data-act="reset">Reset save</button></div></div>`) + `</div>`;
     } else if (id === 'launch') {
       const pts = heatPoints(s.heat), w = WEAPONS[s.selectedWeapon];
-      body = head('Run Gate', 'Three biomes. Fifteen rooms. Three bosses.') +
+      const open = Meta.originUnlocked(s), go = open && s.originRun, need = Meta.sealHeat(s), sealed = s.seals.includes(s.selectedWeapon);
+      const route = BIOMES.slice(0, go ? 4 : 3);
+      const seals = WEAPON_IDS.map(id => `<span class="seal ${s.seals.includes(id) ? 'on' : ''}" title="${esc(WEAPONS[id].name)}">${s.seals.includes(id) ? '◈' : '◇'} ${esc(WEAPONS[id].name)}</span>`).join('');
+      const goal = Meta.gameBeaten(s) ? 'The Origin has fallen. Higher Heat still pays more Shards.'
+        : open ? 'All four Seals are broken. The Origin lies beyond the Void Core.'
+        : !s.stats.wins ? 'Clear the Void Core to break your first Seal.'
+        : sealed ? `This weapon's Seal is already broken. Clear with another weapon at Heat ${need}+ to break the next.`
+        : pts >= need ? `A clear with this weapon breaks the next Seal.` : `Next Seal needs a clear at Heat ${need} or higher with this weapon (currently ${pts}). Raise it at the Ascension Altar.`;
+      body = head('Run Gate', go ? 'Four areas. Twenty rooms. Four bosses.' : 'Three biomes. Fifteen rooms. Three bosses.') +
         `<div class="launch"><p>Weapon: <b>${esc(w.name)}</b></p><p>Heat: <b>${pts}</b> ${pts ? `(Shards ×${(1 + pts * BALANCE.heat.shardPerPoint).toFixed(2)})` : ''}</p>
-        <p class="note">${BIOMES.map(b => `<span style="color:${b.color}">${esc(b.name)}</span>`).join(' → ')}</p>
+        <p class="note">${route.map(b => `<span style="color:${b.color}">${esc(b.name)}</span>`).join(' → ')}</p>
+        <div class="seals" aria-label="Seals broken: ${s.seals.length} of 4">${seals}</div>
+        <p class="note ${open ? 'gold' : ''}">${esc(goal)}</p>
+        ${open ? `<label class="check mid"><input type="checkbox" data-set="originRun" ${s.originRun ? 'checked' : ''}> Continue into The Origin</label>` : ''}
         <button class="primary big" data-act="start" autofocus>Descend ▶</button></div>`;
     } else return;
     this.open(id, body, id);
@@ -190,12 +203,16 @@ export class UI {
     return out.length ? `<div class="hints">${out.slice(0, 4).join('')}</div>` : '';
   }
 
-  showSummary(s: RunSummary, res: { newRelics: string[]; heatJustUnlocked: boolean }): void {
+  showSummary(s: RunSummary, res: Meta.RunOutcome): void {
     this.summary = { s, res };
     const stat = (k: string, v: string | number) => `<div><small>${k}</small><b>${v}</b></div>`;
-    this.open('summary', `<header><h2 class="${s.won ? 'win' : 'lose'}">${s.won ? 'RUN CLEARED' : 'RUN ENDED'}</h2><span class="sub">${esc(WEAPONS[s.weapon].name)} · ${esc(BIOMES[s.biomeReached - 1].name)}${s.heat ? ` · Heat ${s.heat}` : ''}</span></header>
+    this.open('summary', `<header><h2 class="${s.won ? 'win' : 'lose'}">${res.gameJustBeaten ? 'THE ORIGIN FALLS' : s.won ? 'RUN CLEARED' : 'RUN ENDED'}</h2><span class="sub">${esc(WEAPONS[s.weapon].name)} · ${esc(BIOMES[s.biomeReached - 1].name)}${s.heat ? ` · Heat ${s.heat}` : ''}</span></header>
       <div class="stats">${stat('Rooms cleared', s.roomsCleared)}${stat('Bosses slain', s.bossesKilled)}${stat('Kills', s.kills)}${stat('Damage dealt', s.dmgDealt)}${stat('Damage taken', s.dmgTaken)}${stat('Time', fmtTime(s.seconds))}</div>
-      <p class="earned">◆ ${s.shards} Shards banked</p>
+      ${res.gameJustBeaten ? `<div class="ending"><p>The first signal goes quiet. Every Seal is broken, every guardian is scrap, and the gate behind you has stopped humming.</p><p>You beat RogueVenture in <b>${this.save.stats.runs}</b> runs. The Altar still burns if you want to go again, hotter.</p></div>` : ''}
+      <p class="earned">◆ ${s.shards} Shards banked${res.newFeats.length ? ` · ◆ ${res.newFeats.reduce((a, id) => a + FEAT_BY_ID[id].shards, 0)} from Feats` : ''}</p>
+      ${res.sealBroken ? `<p class="note gold big">◈ Seal broken: ${esc(WEAPONS[res.sealBroken].name)} (${this.save.seals.length} of 4)</p>` : ''}
+      ${res.originJustUnlocked ? `<p class="note gold big">The Origin is open. Your next run can continue past the Void Core.</p>` : ''}
+      ${res.newFeats.map(id => { const f = FEAT_BY_ID[id]; return `<p class="note gold">✔ Feat: ${esc(f.name)}${f.relic ? ` · ${esc(RELIC_BY_ID[f.relic].name)} added to the relic pool` : ''}</p>`; }).join('')}
       ${s.relics.length ? `<p class="note">Relics: ${s.relics.map(id => esc(RELIC_BY_ID[id].name)).join(', ')}</p>` : ''}
       ${s.mods.length ? `<p class="note">Mods: ${s.mods.map(id => esc(MOD_BY_ID[id]?.name ?? id)).join(', ')}</p>` : ''}
       ${s.duos.length ? `<p class="note gold">Duos: ${s.duos.map(id => esc(DUOS.find(d => d.id === id)?.name ?? id)).join(', ')}</p>` : ''}
@@ -207,6 +224,7 @@ export class UI {
   private setting(k: string, v: number | boolean): void {
     const t = this.save.settings as unknown as Record<string, number | boolean>;
     if (k === 'lighting') this.g.renderer.lighting = !!v;
+    else if (k === 'originRun') { this.save.originRun = !!v; this.g.persist(); this.openPanel('launch'); return; }
     else t[k] = v;
     this.g.persist();
     const out = this.layer.querySelector<HTMLOutputElement>(`[data-set="${k}"] + output`);

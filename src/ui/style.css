@@ -83,7 +83,7 @@ tr.win td:first-child { color: var(--gold); font-weight: 700; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 2em; }
 .slider { display: grid; grid-template-columns: 5em 1fr 2.4em; align-items: center; gap: 0.7em; margin: 0.45em 0; }
 .slider input { accent-color: var(--cy); width: 100%; } .slider output { font-family: ui-monospace, monospace; text-align: right; color: #9db0c8; }
-.check { display: flex; align-items: center; gap: 0.6em; margin: 0.5em 0; cursor: pointer; } .check input { accent-color: var(--cy); width: 1.1em; height: 1.1em; }
+.check { display: flex; align-items: center; gap: 0.6em; margin: 0.5em 0; cursor: pointer; } .check input { accent-color: var(--cy); width: 1.1em; height: 1.1em; } .check.mid { justify-content: center; }
 textarea { width: 100%; background: #05070c; color: #cfe8ff; border: 1px solid var(--line); border-radius: 0.3em; font: 0.75em ui-monospace, monospace; padding: 0.5em; resize: vertical; }
 .btns { display: flex; gap: 0.5em; margin-top: 0.5em; flex-wrap: wrap; }
 .stats { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.6em; margin-bottom: 0.9em; }
@@ -94,3 +94,12 @@ textarea { width: 100%; background: #05070c; color: #cfe8ff; border: 1px solid v
 .summarypanel footer, .draftpanel footer { justify-content: center; }
 @keyframes fade { from { opacity: 0; } } @keyframes rise { from { transform: translateY(0.8em); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .scrim, .panel { animation: none; } button { transition: none; } }
+
+/* campaign: seals, feats, ending */
+.seals { display: flex; flex-wrap: wrap; gap: 0.5em; justify-content: center; margin: 0.6em 0; }
+.seal { padding: 0.25em 0.7em; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 1em; color: #8b97ad; font-size: 0.85em; }
+.seal.on { color: #ffd23c; border-color: #ffd23c; box-shadow: 0 0 0.8em rgba(255, 210, 60, 0.35); }
+.grid.feats .entry.done { border-color: rgba(92, 255, 138, 0.55); }
+.grid.feats .entry.done b { color: #5cff8a; }
+.entry .reward { color: #7dffd6; font-size: 0.85em; }
+.ending { border: 1px solid #ff5ad1; border-radius: 0.5em; padding: 0.8em 1.2em; margin: 0.8em 0; background: rgba(255, 90, 209, 0.08); line-height: 1.5; }

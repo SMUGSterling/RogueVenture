@@ -25,7 +25,9 @@ export interface ShotOpts { r?: number; life?: number; pierce?: number; bounces?
 export interface HitOpts { proc?: boolean; kind?: HitInfo['kind']; sx?: number; sy?: number; knock?: number; blockable?: boolean; raw?: boolean }
 
 export type RoomKind = 'combat' | 'elite' | 'boss' | 'event' | 'hub' | 'empty';
-export interface WorldOpts { seed: number; arena: Arena; player?: Player; build?: Build; biome?: number; depth?: number; kind?: RoomKind; bossId?: string }
+export interface WorldOpts { seed: number; arena: Arena; player?: Player; build?: Build; biome?: number; depth?: number; kind?: RoomKind; bossId?: string; objective?: 'purge' | 'survive' | 'uplink' }
+/** Live state of a non-purge room objective. `t` counts up to `total` seconds. */
+export interface ObjectiveState { kind: 'survive' | 'uplink'; t: number; total: number; x: number; y: number; r: number; inside: boolean }
 interface Spawn { def: EnemyDef; elite: boolean }
 
 const WALL = 32;
@@ -45,6 +47,8 @@ export class World {
   enemyHp = 1; enemyDmg = 1; enemySpeed = 1; procMult = 1;
   waves: Spawn[][] = []; waveIdx = -1; queue: Spawn[] = []; spawnTimer = 0.5;
   cleared = false; boss: Enemy | null = null;
+  objective: ObjectiveState | null = null;
+  private pool: EnemyDef[] = []; private pressure = 0;
   stats = { kills: 0, dmgDealt: 0, dmgTaken: 0, hitsTaken: 0 };
   /** damage taken by source id (enemy id, 'shot', 'lava', ...), for balance telemetry */
   dmgBy: Record<string, number> = {};
@@ -66,13 +70,13 @@ export class World {
     p.x = o.arena.start.x; p.y = o.arena.start.y; p.kx = p.ky = 0; p.dashT = 0; p.dashIf = 0; p.iframes = 0.6; p.aim = -Math.PI / 2;
     p.ax = p.x; p.ay = p.y - 100;
     resetWeapon(this);
-    const B = BALANCE.biome[Math.min(this.biome, 2)], H = BALANCE.heat, heat = this.build.heat;
+    const B = BALANCE.biome[Math.min(this.biome, BALANCE.biome.length - 1)], H = BALANCE.heat, heat = this.build.heat;
     this.enemyHp = B.hp * (1 + this.depth * BALANCE.depthHp) * (1 + heat.hp * H.hpPerRank);
     this.enemyDmg = B.dmg * BALANCE.enemyDmgMult * (1 + heat.dmg * H.dmgPerRank);
     this.enemySpeed = B.speed * (1 + heat.speed * H.speedPerRank);
-    this.procMult = [1, 1.3, 1.65][Math.min(this.biome, 2)];
+    this.procMult = [1, 1.3, 1.65, 1.9][Math.min(this.biome, 3)];
     for (const hz of this.arena.hazards) { hz.warn = hz.offset; hz.active = false; }
-    if (this.kind === 'combat' || this.kind === 'elite') this.planWaves();
+    if (this.kind === 'combat' || this.kind === 'elite') { this.planWaves(); if (o.objective && o.objective !== 'purge' && this.kind === 'combat') this.planObjective(o.objective); }
     else if (this.kind === 'boss') {
       const def = BOSSES[o.bossId ?? 'warden'];
       const e = this.spawnEnemy(bossEnemyDef(def.id), this.arena.w / 2, this.arena.h * 0.3, { delay: 1.2 });
@@ -300,9 +304,11 @@ export class World {
     if (o.blockable && this.shieldBlocks(e, h.sx, h.sy, h.dmg)) { h.dmg *= 0.3; this.emit('shield', e.x, e.y, 0, e.facing); }
     let thr = -1;
     if (e.boss) {
-      const maxPhase = 2 + (b.heat.extraPhase > 0 ? 1 : 0);
+      // two-phase bosses turn at 50% (and 25% with Final Form); a native three-phase boss turns at 66% and 33%
+      const native = e.boss.phases.length;
+      const maxPhase = Math.max(native, 2 + (b.heat.extraPhase > 0 ? 1 : 0));
       if (e.phase < maxPhase) {
-        const t = e.maxHp * (e.phase === 1 ? 0.5 : 0.25);
+        const t = e.maxHp * (native >= 3 ? (e.phase === 1 ? 0.66 : 0.33) : e.phase === 1 ? 0.5 : 0.25);
         if (e.hp - h.dmg <= t) { h.dmg = Math.max(0, e.hp - t); thr = t; }
       }
     }
@@ -664,6 +670,7 @@ export class World {
   private planWaves(): void {
     const W = BALANCE.waves, rng = this.rng, heat = this.build.heat;
     let budget = W.base + W.perDepth * this.depth + W.perBiome * this.biome;
+    if (this.biome >= 3) budget *= W.originBudgetMult;
     const elite = this.kind === 'elite';
     if (elite) budget *= W.eliteBudgetMult;
     const nWaves = this.depth >= 2 || elite ? 3 : 2;
@@ -689,6 +696,51 @@ export class World {
       this.waves.push(wave);
     }
   }
+  private planObjective(kind: 'survive' | 'uplink'): void {
+    const O = BALANCE.objectives, b = Math.min(this.biome, 3), a = this.arena;
+    // the uplink pad sits on the open cell nearest the room centre
+    let x = a.w / 2, y = a.h / 2;
+    if (kind === 'uplink') {
+      let best = 1e12;
+      for (let cy = 3; cy < this.nav.rows - 3; cy++) for (let cx = 3; cx < this.nav.cols - 3; cx++) {
+        const px = cx * 32 + 16, py = cy * 32 + 16;
+        if (this.nav.isBlocked(px, py) || this.nav.isBlocked(px + 48, py) || this.nav.isBlocked(px - 48, py) || this.nav.isBlocked(px, py + 48) || this.nav.isBlocked(px, py - 48)) continue;
+        if (a.hazards.some(h => h.kind !== 'pylon' && px > h.x - 70 && px < h.x + h.w + 70 && py > h.y - 70 && py < h.y + h.h + 70)) continue;
+        const d = dist2(px, py, a.w / 2, a.h / 2);
+        if (d < best) { best = d; x = px; y = py; }
+      }
+    }
+    this.objective = { kind, t: 0, total: (kind === 'survive' ? O.surviveSecs : O.uplinkSecs)[b], x, y, r: O.uplinkRadius, inside: false };
+    // endless pressure instead of fixed waves: keep roughly this much enemy "cost" alive
+    const W = BALANCE.waves;
+    this.pressure = (W.base + W.perDepth * this.depth + W.perBiome * this.biome) * O.pressure;
+    const pool = SPAWNABLE.filter(d => d.biome <= this.biome && d.ai !== 'fabricator' && d.ai !== 'mender');
+    for (const d of pool) { this.pool.push(d); if (d.biome === this.biome) this.pool.push(d, d); }
+    this.waves.length = 0;
+  }
+  private updateObjective(): void {
+    const o = this.objective!, p = this.player;
+    o.inside = o.kind === 'survive' || dist2(p.x, p.y, o.x, o.y) < o.r * o.r;
+    if (o.inside && p.alive) o.t += DT;
+    if (o.t >= o.total) {
+      o.t = o.total;
+      for (const e of this.enemies) if (e.alive && e.def.ai !== 'dummy') this.killEnemy(e, true);
+      this.queue.length = 0;
+      this.build.shards += BALANCE.objectives.bonusShards * this.build.stats.shardMult;
+      this.roomClear();
+      return;
+    }
+    this.spawnTimer -= DT;
+    if (this.spawnTimer > 0) return;
+    let cost = 0, n = 0;
+    for (const e of this.enemies) if (e.alive && e.def.ai !== 'dummy') { cost += e.def.cost || 1; n++; }
+    if (cost >= this.pressure || n >= BALANCE.waves.maxAlive) { this.spawnTimer = 0.2; return; }
+    const d = this.rng.pick(this.pool), sp = this.arena.spawns;
+    let pt = sp[0];
+    for (let k = 0; k < 8; k++) { pt = this.rng.pick(sp); if (dist2(pt.x, pt.y, p.x, p.y) > 230 * 230) break; }
+    this.spawnEnemy(d, pt.x + this.rng.range(-6, 6), pt.y + this.rng.range(-6, 6), { delay: BALANCE.waves.spawnDelay });
+    this.spawnTimer = BALANCE.objectives.spawnEvery;
+  }
   aliveCount(): number {
     let n = 0;
     for (const e of this.enemies) if (e.alive && e.def.ai !== 'dummy') n++;
@@ -701,6 +753,7 @@ export class World {
       if (!this.boss && alive === 0) this.roomClear();
       return;
     }
+    if (this.objective) { this.updateObjective(); return; }
     this.spawnTimer -= DT;
     if (this.queue.length === 0 && alive <= 1 && this.spawnTimer <= 0) {
       if (this.waveIdx + 1 < this.waves.length) {

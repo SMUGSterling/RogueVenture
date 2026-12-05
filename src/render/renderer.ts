@@ -61,7 +61,7 @@ export class Renderer {
     const cv = document.createElement('canvas');
     cv.width = a.w; cv.height = a.h;
     const c = cv.getContext('2d')!;
-    const B = BIOMES[Math.min(a.biome, 2)], hub = a.template === 'hub';
+    const B = BIOMES[Math.min(a.biome, BIOMES.length - 1)], hub = a.template === 'hub';
     const col = hub ? '#4de8ff' : B.color;
     c.fillStyle = hub ? '#080b12' : B.floor; c.fillRect(0, 0, a.w, a.h);
     c.strokeStyle = col; c.lineWidth = 1;
@@ -122,7 +122,7 @@ export class Renderer {
     c.fillStyle = '#000'; c.fillRect(0, 0, VIEW_W, VIEW_H);
     c.setTransform(1, 0, 0, 1, ox, oy);
     c.drawImage(this.floor!, 0, 0);
-    const B = BIOMES[Math.min(a.biome, 2)];
+    const B = BIOMES[Math.min(a.biome, BIOMES.length - 1)];
     fx?.drawDecals(c);
 
     // hazards
@@ -198,6 +198,15 @@ export class Renderer {
         c.shadowColor = B.color; c.shadowBlur = 10; c.strokeStyle = B.color; c.lineWidth = 2; c.strokeRect(o.x + 1, o.y + 1, o.w - 2, o.h - 2); c.shadowBlur = 0;
         c.strokeStyle = 'rgba(255,255,255,0.08)'; c.lineWidth = 1; c.strokeRect(o.x + 6, o.y + 6, o.w - 12, o.h - 12);
       }
+    }
+    const ob = w.objective;
+    if (ob && ob.kind === 'uplink' && !w.cleared) {
+      // uplink pad: ring fills clockwise with progress, pulses while the player is inside
+      const k = ob.t / ob.total, col = ob.inside ? '#5cff8a' : '#ffd23c';
+      c.globalAlpha = 0.1 + (ob.inside ? 0.06 * Math.sin(s.time * 8) + 0.06 : 0); c.fillStyle = col; c.beginPath(); c.arc(ob.x, ob.y, ob.r, 0, TAU); c.fill();
+      c.globalAlpha = 0.5; c.strokeStyle = col; c.lineWidth = 2; c.setLineDash([10, 8]); c.beginPath(); c.arc(ob.x, ob.y, ob.r, 0, TAU); c.stroke(); c.setLineDash([]);
+      c.globalAlpha = 1; c.lineWidth = 6; c.beginPath(); c.arc(ob.x, ob.y, ob.r - 6, -Math.PI / 2, -Math.PI / 2 + TAU * k); c.stroke();
+      c.fillStyle = col; c.font = `700 13px ${FONT}`; c.textAlign = 'center'; c.fillText('UPLINK', ob.x, ob.y + 4); c.textAlign = 'left';
     }
     fx?.drawUnder(c);
     for (const e of w.enemies) if (e.alive) this.drawEnemy(e, s);
@@ -471,9 +480,16 @@ export class Renderer {
       if (boss && boss.alive && boss.state !== 'spawn') {
         const bw = 520, bx = VIEW_W / 2 - bw / 2, by = VIEW_H - 46;
         this.bar(bx, by, bw, 12, boss.hp / boss.maxHp, boss.invuln > 0 ? '#ffffff' : boss.def.color);
-        const marks = b.heat.extraPhase > 0 ? [0.5, 0.25] : [0.5];
+        const marks = boss.boss && boss.boss.phases.length >= 3 ? [0.66, 0.33] : b.heat.extraPhase > 0 ? [0.5, 0.25] : [0.5];
         c.fillStyle = '#000'; for (const m of marks) c.fillRect(bx + bw * m - 1, by - 2, 2, 16);
         c.fillStyle = '#fff'; c.font = `700 14px ${FONT}`; c.fillText(`${boss.boss!.name.toUpperCase()} — PHASE ${boss.phase}`, VIEW_W / 2, by - 10);
+      }
+      const o = w.objective;
+      if (o && !w.cleared) {
+        const left = Math.ceil(o.total - o.t), k = o.t / o.total, bw = 260, bx = VIEW_W / 2 - bw / 2;
+        const label = o.kind === 'survive' ? `SURVIVE · ${left}s` : o.inside ? `UPLINK · ${Math.floor(k * 100)}%` : 'UPLINK · RETURN TO THE PAD';
+        this.bar(bx, 66, bw, 8, k, o.kind === 'survive' ? '#ffd23c' : o.inside ? '#5cff8a' : '#ff7a3c');
+        c.fillStyle = '#fff'; c.font = `700 13px ${FONT}`; c.textAlign = 'center'; c.fillText(label, VIEW_W / 2, 92);
       }
       if (s.run.phase === 'doors') { c.fillStyle = 'rgba(255,255,255,0.85)'; c.font = `600 14px ${FONT}`; c.fillText('Choose a door ▲', VIEW_W / 2, 74); }
     }

@@ -115,10 +115,56 @@ export const BOSSES: Record<string, BossDef> = {
       echoes: { dur: 1.2, rooted: true, run(w, b, f) { if (f === 20) { summon(w, b, 'phantom', 2); w.emit('bossRoar', b.x, b.y); } } },
     },
   },
+  origin: {
+    id: 'origin', name: 'The Origin', title: 'First Signal, Last Guardian', biome: 3,
+    hp: 3000, r: 42, speed: 100, contact: 26, color: '#ff5ad1',
+    // the only boss with three native phases (66% / 33%); each phase adds to the previous vocabulary
+    phases: [['helix', 'lances', 'starfall'], ['helix2', 'lances', 'nova', 'rush', 'legion'], ['helix2', 'eclipse', 'nova', 'rush', 'starfall2', 'grid']],
+    rest: [1.1, 0.85, 1.1],
+    attacks: {
+      helix: { dur: 2.4, rooted: true, run(w, b, f) {
+        if (f === 0) b.b = aimAt(w, b);
+        if (f % 7 === 0 && f < 126) { for (let k = 0; k < 2; k++) w.enemyShot(b.x, b.y, b.b + f * 0.075 + k * Math.PI, 250, 11 * b.dmgMult, 7); if (f % 21 === 0) w.emit('shoot', b.x, b.y, 9, 0); }
+      } },
+      helix2: { dur: 2.8, rooted: true, run(w, b, f) {
+        if (f === 0) b.b = aimAt(w, b);
+        if (f % 7 === 0 && f < 150) { for (let k = 0; k < 4; k++) w.enemyShot(b.x, b.y, b.b - f * 0.07 + k * TAU / 4, 265, 11 * b.dmgMult, 7); if (f % 21 === 0) w.emit('shoot', b.x, b.y, 9, 0); }
+      } },
+      lances: { dur: 2.2, run(w, b, f) {
+        if (f === 0 || f === 32 || f === 64) { const p = w.player, t = 0.35; w.teleLine(b.x, b.y, Math.atan2(p.y + p.vy * t - b.y, p.x + p.vx * t - b.x), 1200, 38, 0.75, 22 * b.dmgMult, b.id); }
+      } },
+      starfall: { dur: 2.2, run(w, b, f) {
+        if (f % 36 === 0 && f < 100) { w.teleCircle(w.player.x, w.player.y, 82, 0.9, 20 * b.dmgMult, b.id); for (let i = 0; i < 4; i++) w.teleCircle(w.player.x + w.rng.range(-260, 260), w.player.y + w.rng.range(-260, 260), 70, 1.05, 20 * b.dmgMult, b.id); }
+      } },
+      starfall2: { dur: 2.6, run(w, b, f) {
+        if (f % 30 === 0 && f < 130) { w.teleCircle(w.player.x, w.player.y, 86, 0.8, 20 * b.dmgMult, b.id); for (let i = 0; i < 5; i++) w.teleCircle(w.player.x + w.rng.range(-280, 280), w.player.y + w.rng.range(-280, 280), 72, 1.0, 20 * b.dmgMult, b.id); }
+      } },
+      nova: { dur: 1.9, rooted: true, run(w, b, f) {
+        if (f === 0) { b.b = w.rng.range(0, TAU); w.teleCircle(b.x, b.y, 150, 0.7, 24 * b.dmgMult, b.id, true); }
+        if (f === 42 || f === 66 || f === 90) ring(w, b, 14, b.b + (f / 24) * TAU / 28, 230, 12);
+      } },
+      rush: { dur: 2.4, run(w, b, f) { charge(w, b, f, 30, 880); if (f >= 70) charge(w, b, f - 70, 26, 920); } },
+      legion: { dur: 1.3, rooted: true, run(w, b, f) { if (f === 20) { summon(w, b, 'phantom', 1); summon(w, b, 'lasher', 1); w.emit('bossRoar', b.x, b.y); } } },
+      eclipse: { dur: 3.0, rooted: true, run(w, b, f) {
+        if (f === 0) { b.b = aimAt(w, b); w.emit('bossRoar', b.x, b.y); }
+        if (f === 0 || f === 50 || f === 100) { const a = b.b + (f / 50) * TAU / 12; for (let i = 0; i < 6; i++) w.teleLine(b.x, b.y, a + i * TAU / 6, 1200, 36, 0.85, 24 * b.dmgMult, b.id); }
+      } },
+      grid: { dur: 2.6, rooted: true, run(w, b, f) {
+        if (f % 40 === 0 && f < 100) {
+          const horiz = (f / 40) % 2 === 0, n = 5, off = w.rng.range(0, 1);
+          for (let i = 0; i < n; i++) {
+            if (horiz) w.teleLine(32, 80 + (i + off) * (w.arena.h - 160) / n, 0, w.arena.w - 64, 38, 1.0, 22 * b.dmgMult, b.id);
+            else w.teleLine(100 + (i + off) * (w.arena.w - 200) / n, 32, Math.PI / 2, w.arena.h - 64, 38, 1.0, 22 * b.dmgMult, b.id);
+          }
+        }
+      } },
+    },
+  },
 };
-export const BOSS_BY_BIOME = ['warden', 'matriarch', 'architect'];
+export const BOSS_BY_BIOME = ['warden', 'matriarch', 'architect', 'origin'];
 export const BIOMES = [
   { id: 'foundry', name: 'Sunken Foundry', color: '#ff7a2a', accent: '#ffd23c', floor: '#140c0a' },
   { id: 'spire', name: 'Overgrown Spire', color: '#4dff7a', accent: '#c8ff5a', floor: '#07120b' },
   { id: 'void', name: 'Void Core', color: '#a06bff', accent: '#5ad4ff', floor: '#0a0714' },
+  { id: 'origin', name: 'The Origin', color: '#ff5ad1', accent: '#ffffff', floor: '#12060f' },
 ];

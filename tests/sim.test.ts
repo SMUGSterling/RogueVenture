@@ -6,6 +6,8 @@ import { stressWorld } from '../src/sim/stress';
 import { Build } from '../src/engine/player';
 import { BALANCE } from '../src/data/balance';
 import { WEAPON_IDS } from '../src/data/weapons';
+import { simulateCampaign, aggregateCampaigns, shop, setHeatTo } from '../src/sim/campaign';
+import { heatPoints } from '../src/engine/meta';
 
 describe('headless bot', () => {
   it('plays a full run to a terminal state with every weapon, without crashing or stalling', () => {
@@ -25,6 +27,21 @@ describe('headless bot', () => {
     const p = aggregate('t', rs);
     expect(p.runs).toBe(4); expect(p.weapons.length).toBe(4); expect(p.crashes).toBe(0);
     expect(targets(p, p).length).toBe(4);
+    expect(targets(p, p, aggregateCampaigns([simulateCampaign(3, 2)])).length).toBe(6);
+  });
+  it('campaign simulator carries one save across runs: shards, upgrades, feats and time all accumulate', () => {
+    const c = simulateCampaign(11, 5);
+    expect(c.runs).toBe(5); expect(c.crashes).toBe(0); expect(c.stalls).toBe(0); expect(c.beaten).toBe(false);
+    expect(c.seconds).toBeGreaterThan(60); expect(c.shardsEarned).toBeGreaterThan(0); expect(c.feats).toBeGreaterThan(0);
+    expect(simulateCampaign(11, 5)).toEqual(c);
+    const st = aggregateCampaigns([c, simulateCampaign(12, 3)]);
+    expect(st.n).toBe(2); expect(st.beaten).toBe(0); expect(st.hours.median).toBe(0); expect(st.avgRunMinutes).toBeGreaterThan(1); expect(st.milestones.length).toBeGreaterThanOrEqual(5);
+  });
+  it('the campaign shopper and heat picker stay within the rules', () => {
+    const s = upgradedSave(0); s.shards = 5000; shop(s);
+    expect(s.shards).toBeGreaterThanOrEqual(0); expect(Object.values(s.upgrades).reduce((a, b) => a + b, 0)).toBeGreaterThan(5);
+    s.heatUnlocked = true;
+    for (const pts of [0, 1, 3, 5, 9, 15, 40]) { setHeatTo(s, pts); expect(heatPoints(s.heat)).toBe(Math.min(pts, 15)); }
   });
   it('stress harness measures per-tick cost', () => {
     const r = stressWorld(300, 30, 60);

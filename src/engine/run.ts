@@ -2,6 +2,7 @@ import { Rng, hash32 } from './rng';
 import { World, type RoomKind } from './world';
 import { generateArena } from './arena';
 import { generateDungeon, type Dungeon, type DNode, BIOME_COUNT } from './dungeon';
+import type { RelicDef } from './types';
 import { Build, Player, heatPoints, noHeat, noMeta, type Heat, type MetaBonuses } from './player';
 import type { Input } from './types';
 import { RELICS, RELIC_BY_ID } from '../data/relics';
@@ -16,11 +17,21 @@ export interface ChoiceOption {
   id?: string; name: string; desc: string; cost: number; tags?: string[]; rarity?: number;
 }
 export interface Choice { title: string; subtitle: string; source: 'relic' | 'mod' | 'shop' | 'event' | 'start' | 'boss'; options: ChoiceOption[]; rerollable: boolean }
-export interface RunOpts { seed: number; weaponId?: string; meta?: MetaBonuses; heat?: Heat }
+export interface RunOpts {
+  seed: number; weaponId?: string; meta?: MetaBonuses; heat?: Heat;
+  /** continue past the Void Core into The Origin (the true final area) */
+  origin?: boolean;
+  /** relic ids that may be offered; omitted = every relic */
+  relicPool?: readonly string[];
+}
 export interface RunSummary {
   seed: number; weapon: string; won: boolean;
-  /** 1..3 */
-  biomeReached: number; roomsCleared: number; bossesKilled: number; kills: number;
+  /** 1..3, or 4 inside The Origin */
+  biomeReached: number;
+  /** this run went for the true ending */
+  origin?: boolean;
+  /** non-purge objectives completed */
+  objectives?: number; elitesCleared?: number; hitsTaken?: number; roomsCleared: number; bossesKilled: number; kills: number;
   shards: number; relics: string[]; duos: string[]; mods: string[]; seconds: number; heat: number;
   dmgDealt: number; dmgTaken: number;
 }
@@ -35,8 +46,12 @@ export class Run {
   choice: Choice | null = null;
   private pending: Choice[] = [];
   private clearDelay = -1;
+  private startQueue: Choice[] = [];
   rerolls: number;
   ticks = 0; roomsCleared = 0; bossesKilled = 0; kills = 0; dmgDealt = 0; dmgTaken = 0;
+  objectives = 0; elitesCleared = 0; hitsTaken = 0;
+  readonly origin: boolean; readonly lastBiome: number;
+  private relicPool: RelicDef[];
   /** relic ids first offered/seen this run (for the codex) */
   seen = new Set<string>();
   /** damage taken by source across the run */
@@ -51,9 +66,17 @@ export class Run {
     this.player.dashCharges = this.build.stats.dashCharges;
     this.player.revives = this.build.meta.revives;
     this.rerolls = this.build.meta.rerolls;
-    this.dungeon = generateDungeon(this.seed);
+    this.origin = o.origin === true; this.lastBiome = BIOME_COUNT - 1 + (this.origin ? 1 : 0);
+    const allowed = o.relicPool ? new Set(o.relicPool) : null;
+    this.relicPool = allowed ? RELICS.filter(r => allowed.has(r.id)) : RELICS;
+    this.dungeon = generateDungeon(this.seed, this.lastBiome + 1);
     this.enter(this.dungeon.nodes[this.dungeon.start]);
-    if (this.build.meta.startRelic) { this.choice = this.relicChoice('start'); this.phase = 'choice'; for (const o of this.choice.options) this.seen.add(o.id!); }
+    this.build.shards += this.build.meta.startShards;
+    // start-of-run drafts (Heirloom Cache, Prototype Kit) are resolved before the first room goes live
+    const starts: Choice[] = [];
+    if (this.build.meta.startRelic) starts.push(this.relicChoice('start'));
+    if (this.build.meta.startMod) { const c = this.modChoice(); if (c) starts.push({ ...c, title: 'Prototype Kit', source: 'start' }); }
+    if (starts.length) { this.choice = starts.shift()!; this.startQueue = starts; this.phase = 'choice'; for (const o of this.choice.options) if (o.kind === 'relic') this.seen.add(o.id!); }
   }
 
   get doors() { return this.world.arena.doors; }
@@ -67,7 +90,7 @@ export class Run {
     if (n.biome !== prevBiome && this.build.state.laststand) this.build.state.laststand.used = 0;
     const kind: RoomKind = n.kind;
     const arena = generateArena(n.seed, n.biome, n.template, Math.max(1, n.next.length));
-    this.world = new World({ seed: n.seed, arena, player: this.player, build: this.build, biome: n.biome, depth: n.depth, kind, bossId: BOSS_BY_BIOME[n.biome] });
+    this.world = new World({ seed: n.seed, arena, player: this.player, build: this.build, biome: n.biome, depth: n.depth, kind, bossId: BOSS_BY_BIOME[n.biome], objective: n.objective });
     this.phase = 'combat'; this.clearDelay = -1;
     if (n.kind === 'event') { this.pending.push(this.eventChoice()); this.clearDelay = 20; }
   }
@@ -75,10 +98,10 @@ export class Run {
   step(inp: Input): void {
     if (this.phase === 'choice' || this.phase === 'dead' || this.phase === 'victory') return;
     const w = this.world;
-    const k0 = w.stats.kills, d0 = w.stats.dmgDealt, t0 = w.stats.dmgTaken;
+    const k0 = w.stats.kills, d0 = w.stats.dmgDealt, t0 = w.stats.dmgTaken, h0 = w.stats.hitsTaken;
     w.step(inp);
     this.ticks++;
-    this.kills += w.stats.kills - k0; this.dmgDealt += w.stats.dmgDealt - d0; this.dmgTaken += w.stats.dmgTaken - t0;
+    this.kills += w.stats.kills - k0; this.dmgDealt += w.stats.dmgDealt - d0; this.dmgTaken += w.stats.dmgTaken - t0; this.hitsTaken += w.stats.hitsTaken - h0;
     if (!this.player.alive) { this.phase = 'dead'; return; }
     if (this.phase === 'combat' && w.cleared) {
       if (this.clearDelay < 0) { this.clearDelay = 45; if (this.node.kind !== 'event') this.onCleared(); }
@@ -92,11 +115,13 @@ export class Run {
   private onCleared(): void {
     const n = this.node, B = BALANCE.rewards, w = this.world;
     this.roomsCleared++;
+    if (w.objective) this.objectives++;
+    if (n.kind === 'elite') this.elitesCleared++;
     if (this.build.meta.clearHeal > 0) w.healPlayer(this.build.stats.maxHp * this.build.meta.clearHeal);
     if (n.kind === 'boss') {
       this.bossesKilled++;
       w.healPlayer(this.build.stats.maxHp * B.bossHealPct);
-      if (n.biome === BIOME_COUNT - 1) { this.clearDelay = 90; return; }
+      if (n.biome === this.lastBiome) { this.clearDelay = 90; return; }
       this.pending.push(this.relicChoice('boss'));
       return;
     }
@@ -105,19 +130,19 @@ export class Run {
       case 'relic': this.pending.push(this.relicChoice('relic')); break;
       case 'mod': { const c = this.modChoice(); if (c) this.pending.push(c); break; }
       case 'heal': this.pending.push(this.shopChoice()); break;
-      case 'shards': this.build.shards += B.shardRoom[n.biome] * this.build.stats.shardMult; w.emit('text', this.player.x, this.player.y - 40, 0, 0, `+${B.shardRoom[n.biome]} SHARDS`); break;
+      case 'shards': this.build.shards += B.shardRoom[Math.min(n.biome, B.shardRoom.length - 1)] * this.build.stats.shardMult; w.emit('text', this.player.x, this.player.y - 40, 0, 0, `+${B.shardRoom[Math.min(n.biome, B.shardRoom.length - 1)]} SHARDS`); break;
     }
   }
 
   private nextChoice(): void {
-    if (this.node.kind === 'boss' && this.node.biome === BIOME_COUNT - 1 && this.world.cleared && !this.pending.length) { this.phase = 'victory'; return; }
+    if (this.node.kind === 'boss' && this.node.biome === this.lastBiome && this.world.cleared && !this.pending.length) { this.phase = 'victory'; return; }
     const c = this.pending.shift();
     if (c) { this.choice = c; this.phase = 'choice'; for (const o of c.options) if (o.kind === 'relic' && o.id) this.seen.add(o.id); }
     else { this.choice = null; this.phase = 'doors'; this.world.emit('door', 0, 0); }
   }
 
   private pickRelics(n: number): ChoiceOption[] {
-    const pool = RELICS.filter(r => !this.build.has(r.id));
+    const pool = this.relicPool.filter(r => !this.build.has(r.id));
     const out: ChoiceOption[] = [];
     while (out.length < n && pool.length) {
       let tot = 0;
@@ -185,7 +210,10 @@ export class Run {
       }
     }
     p.hp = Math.min(p.hp, b.stats.maxHp);
-    if (c.source === 'start') { this.choice = null; this.phase = 'combat'; } // start-of-run pick: fight resumes
+    if (c.source === 'start') { // start-of-run picks: next one, or the fight begins
+      const nx = this.startQueue.shift();
+      if (nx) { this.choice = nx; for (const x of nx.options) if (x.kind === 'relic' && x.id) this.seen.add(x.id); } else { this.choice = null; this.phase = 'combat'; }
+    }
     else this.nextChoice();
     return true;
   }
@@ -193,7 +221,8 @@ export class Run {
     const c = this.choice;
     if (!c || !c.rerollable || this.rerolls <= 0) return false;
     this.rerolls--;
-    const fresh = c.source === 'mod' ? this.modChoice() : this.relicChoice(c.source);
+    const isMod = c.options[0]?.kind === 'mod', m = isMod ? this.modChoice() : null;
+    const fresh = isMod ? (m ? { ...m, title: c.title, source: c.source } : null) : this.relicChoice(c.source);
     if (fresh) { this.choice = fresh; for (const o of fresh.options) if (o.id && o.kind === 'relic') this.seen.add(o.id); }
     return true;
   }
@@ -215,6 +244,7 @@ export class Run {
       seed: this.seed, weapon: this.build.weaponId, won: this.phase === 'victory',
       biomeReached: this.node.biome + 1, roomsCleared: this.roomsCleared, bossesKilled: this.bossesKilled, kills: this.kills,
       shards: this.shardsEarned(), relics: this.build.relics.slice(), duos: [...this.build.duos], mods: this.build.mods.slice(),
+      origin: this.origin, objectives: this.objectives, elitesCleared: this.elitesCleared, hitsTaken: this.hitsTaken,
       seconds: Math.round(this.ticks / 60), heat: heatPoints(this.build.heat), dmgDealt: Math.round(this.dmgDealt), dmgTaken: Math.round(this.dmgTaken),
     };
   }

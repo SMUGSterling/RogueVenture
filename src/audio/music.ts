@@ -14,11 +14,12 @@ export const SCORES: BiomeScore[] = [
   { bpm: 108, bossBpm: 124, root: 38, scale: [0, 2, 3, 5, 7, 8, 10], prog: [0, 0, 5, 3] },      // Sunken Foundry: D natural minor
   { bpm: 116, bossBpm: 132, root: 41, scale: [0, 2, 3, 5, 7, 9, 10], prog: [0, 3, 0, 4] },      // Overgrown Spire: F dorian
   { bpm: 124, bossBpm: 142, root: 36, scale: [0, 1, 3, 5, 7, 8, 10], prog: [0, 1, 0, 6] },      // Void Core: C phrygian
+  { bpm: 132, bossBpm: 150, root: 35, scale: [0, 2, 3, 5, 7, 8, 11], prog: [0, 5, 3, 4] },      // The Origin: B harmonic minor
 ];
 export const HUB_BPM = 84;
 
 export function bpmFor(level: number, biome: number): number {
-  const s = SCORES[Math.max(0, Math.min(2, biome))];
+  const s = SCORES[Math.max(0, Math.min(SCORES.length - 1, biome))];
   return level === 0 ? HUB_BPM : level === 2 ? s.bossBpm : s.bpm;
 }
 export const stepSeconds = (bpm: number): number => 60 / bpm / 4;
@@ -31,7 +32,7 @@ function degree(s: BiomeScore, deg: number, octave = 0): number {
 }
 
 export function musicStep(step: number, level: number, biome: number): Note[] {
-  const s = SCORES[Math.max(0, Math.min(2, biome))];
+  const s = SCORES[Math.max(0, Math.min(SCORES.length - 1, biome))];
   const out: Note[] = [];
   const bar = Math.floor(step / STEPS_PER_BAR), i = ((step % STEPS_PER_BAR) + STEPS_PER_BAR) % STEPS_PER_BAR;
   const chord = s.prog[bar % s.prog.length];

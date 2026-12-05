@@ -124,7 +124,8 @@ export function generateArena(seed: number, biome: number, template: Template, d
       const few = t === 'boss' ? 1 : 0;
       if (biome === 0) hz('lava', rng.int(2, 3) - few);
       else if (biome === 1) { hz('spikes', rng.int(3, 4) - few); if (rng.chance(0.4)) hz('lava', 1); }
-      else { hz('pylon', rng.int(2, 3) - few); hz('spikes', rng.int(1, 2)); }
+      else if (biome === 2) { hz('pylon', rng.int(2, 3) - few); hz('spikes', rng.int(1, 2)); }
+      else { hz('pylon', rng.int(1, 2)); hz('lava', rng.int(1, 2) - few); hz('spikes', rng.int(1, 2)); }
     }
     const arena: Arena = { template: t, biome, w: ARENA_W, h: ARENA_H, obstacles, hazards, spawns: [], start, doors };
     const nav = new Nav(arena);

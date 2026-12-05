@@ -9,11 +9,11 @@ import { BALANCE } from '../src/data/balance';
 // Mechanics tests assert exact numbers, so they run with the per-weapon parity knob neutralised.
 for (const k in BALANCE.weaponTuning) BALANCE.weaponTuning[k] = 1;
 
-export function mkWorld(o: { seed?: number; kind?: RoomKind; weapon?: string; relics?: string[]; biome?: number; template?: Template; bossId?: string; build?: Build } = {}): World {
+export function mkWorld(o: { seed?: number; kind?: RoomKind; weapon?: string; relics?: string[]; biome?: number; template?: Template; bossId?: string; build?: Build; objective?: 'purge' | 'survive' | 'uplink' } = {}): World {
   const build = o.build ?? new Build(o.weapon ?? 'rifle');
   for (const r of o.relics ?? []) build.addRelic(r);
   const arena = generateArena(o.seed ?? 1, o.biome ?? 0, o.template ?? 'open', 2);
-  return new World({ seed: o.seed ?? 1, arena, build, kind: o.kind ?? 'empty', biome: o.biome ?? 0, bossId: o.bossId });
+  return new World({ seed: o.seed ?? 1, arena, build, kind: o.kind ?? 'empty', biome: o.biome ?? 0, bossId: o.bossId, objective: o.objective });
 }
 /** Spawn an active enemy near the player (default 60 units to the right). */
 export function mkEnemy(w: World, id = 'grunt', dx = 60, dy = 0) {

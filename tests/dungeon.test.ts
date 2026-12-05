@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateDungeon, validateDungeon } from '../src/engine/dungeon';
+import { generateDungeon, validateDungeon, ORIGIN_BIOME } from '../src/engine/dungeon';
 import { generateArena, validateArena, TEMPLATES } from '../src/engine/arena';
 import { Run } from '../src/engine/run';
 import { BOSSES, BOSS_BY_BIOME } from '../src/data/bosses';
@@ -29,6 +29,30 @@ describe('dungeon generation (500 runs)', () => {
     expect([...kinds].sort()).toEqual(['boss', 'combat', 'elite', 'event']);
     expect([...rewards].sort()).toEqual(['heal', 'mod', 'relic', 'shards']);
     for (const t of TEMPLATES) expect(templates.has(t), t).toBe(true);
+  });
+  it('a four-area dungeon is valid, ends at The Origin boss, and shares its first three areas with the short route', () => {
+    for (let seed = 1; seed <= 120; seed++) {
+      const d = generateDungeon(seed, 4), short = generateDungeon(seed);
+      expect(validateDungeon(d), `seed ${seed}`).toEqual([]);
+      expect(d.biomes).toBe(4); expect(short.biomes).toBe(3);
+      const last = d.nodes[d.nodes.length - 1];
+      expect(last.kind).toBe('boss'); expect(last.biome).toBe(ORIGIN_BIOME); expect(last.next.length).toBe(0);
+      expect(d.nodes.filter(n => n.kind === 'boss').length).toBe(4);
+      for (const n of d.nodes) if (n.biome === ORIGIN_BIOME) expect(validateArena(generateArena(n.seed, n.biome, n.template, Math.max(1, n.next.length))), `seed ${seed} node ${n.id}`).toEqual([]);
+      expect(Math.max(...short.nodes.map(n => n.biome))).toBe(2);
+    }
+  });
+  it('objective rooms are a minority of combat rooms, never the first room of an area, and never elite/boss/event', () => {
+    let combat = 0, obj = 0; const seen = new Set<string>();
+    for (let seed = 1; seed <= 300; seed++) for (const n of generateDungeon(seed, 4).nodes) {
+      seen.add(n.objective);
+      if (n.kind !== 'combat') { expect(n.objective).toBe('purge'); continue; }
+      if (n.objective !== 'purge') { obj++; expect(n.depth).toBeGreaterThanOrEqual(1); }
+      if (n.depth >= 1) combat++;
+    }
+    expect([...seen].sort()).toEqual(['purge', 'survive', 'uplink']);
+    // `chance` is per objective type, so eligible rooms roll an objective at twice that rate
+    expect(obj / combat).toBeGreaterThan(BALANCE.objectives.chance * 2 * 0.85); expect(obj / combat).toBeLessThan(BALANCE.objectives.chance * 2 * 1.15);
   });
   it('is deterministic per seed', () => {
     expect(JSON.stringify(generateDungeon(77))).toBe(JSON.stringify(generateDungeon(77)));
@@ -73,8 +97,9 @@ describe('hazards & cover', () => {
 });
 
 describe('bosses', () => {
-  it('three bosses, each with 2+ phases of distinct attacks that all exist', () => {
-    expect(BOSS_BY_BIOME.length).toBe(3);
+  it('four bosses, each with 2+ phases of distinct attacks that all exist; The Origin has three', () => {
+    expect(BOSS_BY_BIOME.length).toBe(4); expect(BOSS_BY_BIOME[ORIGIN_BIOME]).toBe('origin'); expect(BOSSES.origin.phases.length).toBe(3);
+    expect(BOSSES.origin.phases[2].some(a => !BOSSES.origin.phases[0].includes(a) && !BOSSES.origin.phases[1].includes(a))).toBe(true);
     for (const id of BOSS_BY_BIOME) {
       const b = BOSSES[id];
       expect(b.phases.length).toBeGreaterThanOrEqual(2);
@@ -91,22 +116,23 @@ describe('bosses', () => {
       expect(boss.state).toBe('spawn');
       expect(w.hitEnemy(boss, 50)).toBe(0); // untouchable while spawning
       run(w, 90);
-      const max = boss.maxHp;
+      const max = boss.maxHp, native3 = BOSSES[id].phases.length >= 3, three = native3 || !!extra;
+      const t1 = native3 ? 0.66 : 0.5, t2 = native3 ? 0.33 : 0.25;
       // a single colossal hit cannot skip a phase
       w.hitEnemy(boss, 1e9, { proc: true, raw: true });
-      expect(boss.alive).toBe(true); expect(boss.phase).toBe(2); expect(boss.hp).toBe(max * 0.5);
+      expect(boss.alive).toBe(true); expect(boss.phase).toBe(2); expect(boss.hp).toBeCloseTo(max * t1, 6);
       expect(boss.invuln).toBeGreaterThan(0);
       expect(w.hitEnemy(boss, 100, { proc: true, raw: true })).toBe(0); // invulnerable mid-transition
       expect(w.telegraphs.length).toBe(0);
       run(w, Math.ceil(BALANCE.boss.transitionInvuln * 60) + 2);
-      if (extra) {
+      if (three) {
         w.hitEnemy(boss, 1e9, { proc: true, raw: true });
-        expect(boss.alive).toBe(true); expect(boss.phase).toBe(3); expect(boss.hp).toBe(max * 0.25);
+        expect(boss.alive).toBe(true); expect(boss.phase).toBe(3); expect(boss.hp).toBeCloseTo(max * t2, 6);
         run(w, Math.ceil(BALANCE.boss.transitionInvuln * 60) + 2);
       }
       w.hitEnemy(boss, 1e9, { proc: true, raw: true });
       expect(boss.alive).toBe(false);
-      expect(w.bossPhases).toEqual(extra ? [1, 2, 3] : [1, 2]);
+      expect(w.bossPhases).toEqual(three ? [1, 2, 3] : [1, 2]);
       run(w, 5); expect(w.cleared).toBe(true); expect(w.aliveCount()).toBe(0);
     });
   }
@@ -115,17 +141,16 @@ describe('bosses', () => {
       const build = new Build('rifle'); build.meta.hp = 1e7; build.recompute();
       const w = mkWorld({ kind: 'boss', bossId: id, template: 'boss', biome: BOSSES[id].biome, build }); w.player.hp = 1e7;
       const boss = w.boss!, def = BOSSES[id];
-      const used = [new Set<string>(), new Set<string>()];
+      const used = def.phases.map(() => new Set<string>());
       let threats = 0;
-      for (let t = 0; t < 60 * 150; t++) {
-        if (t === 60 * 70) w.hitEnemy(boss, boss.maxHp * 0.5, { proc: true, raw: true });
+      for (let t = 0; t < 60 * 80 * def.phases.length; t++) {
+        if (t > 0 && t % (60 * 80) === 0) w.hitEnemy(boss, boss.maxHp * 0.5, { proc: true, raw: true });
         w.step(input({ mx: Math.sin(t / 37), my: Math.cos(t / 53) }));
         if (boss.atk) { used[boss.phase - 1].add(boss.atk); expect(def.phases[boss.phase - 1]).toContain(boss.atk); }
         threats += w.telegraphs.length + w.projectiles.count;
         expect(Number.isFinite(boss.x + boss.y + boss.hp)).toBe(true);
       }
-      expect([...used[0]].sort(), id).toEqual([...def.phases[0]].sort());
-      expect([...used[1]].sort(), id).toEqual([...def.phases[1]].sort());
+      for (let i = 0; i < def.phases.length; i++) expect([...used[i]].sort(), `${id} phase ${i + 1}`).toEqual([...def.phases[i]].sort());
       expect(threats).toBeGreaterThan(1000);
     }
   });
@@ -148,7 +173,7 @@ describe('run state machine', () => {
     expect(r.node.id).toBe(first.next[0]); expect(r.phase).toBe('combat'); expect(r.roomsCleared).toBe(1);
   });
   it('shop options cost shards; rerolls are consumed', () => {
-    const r = new Run({ seed: 5, meta: { hp: 0, dashCharges: 0, dmg: 0, armor: 0, shardMult: 0, rerolls: 1, revives: 0, clearHeal: 0, startRelic: true } });
+    const r = new Run({ seed: 5, meta: { hp: 0, dashCharges: 0, dmg: 0, armor: 0, shardMult: 0, rerolls: 1, revives: 0, clearHeal: 0, startRelic: true, crit: 0, speed: 0, startShards: 0, startMod: false } });
     expect(r.phase).toBe('choice'); expect(r.choice!.source).toBe('start');
     const before = r.choice!.options.map(o => o.id).join();
     expect(r.reroll()).toBe(true); expect(r.reroll()).toBe(false);
@@ -165,5 +190,37 @@ describe('run state machine', () => {
     r.step(emptyInput());
     expect(r.phase).toBe('dead'); expect(r.over).toBe(true);
     const s = r.summary(); expect(s.won).toBe(false); expect(s.biomeReached).toBe(1);
+  });
+});
+
+describe('room objectives', () => {
+  const tough = () => { const b = new Build('rifle'); b.meta.hp = 1e7; b.recompute(); return b; };
+  it('Survival: enemies keep coming until the clock runs out, then the room clears and pays a bonus', () => {
+    const build = tough(), w = mkWorld({ kind: 'combat', objective: 'survive', build, seed: 9 }); w.player.hp = 1e7;
+    const o = w.objective!; expect(o.kind).toBe('survive'); expect(o.total).toBe(BALANCE.objectives.surviveSecs[0]);
+    let peak = 0, spawned = 0;
+    for (let t = 0; t < o.total * 60 - 30; t++) { w.step(input({ mx: Math.sin(t / 40), my: Math.cos(t / 60) })); peak = Math.max(peak, w.aliveCount()); if (t === 600) spawned = w.aliveCount(); expect(w.cleared).toBe(false); }
+    expect(spawned).toBeGreaterThan(0); expect(peak).toBeLessThanOrEqual(BALANCE.waves.maxAlive);
+    const shards = build.shards;
+    run(w, 60);
+    expect(w.cleared).toBe(true); expect(w.aliveCount()).toBe(0); expect(build.shards).toBeGreaterThanOrEqual(shards + BALANCE.objectives.bonusShards);
+  });
+  it('Uplink: the timer only advances while the player stands on the pad', () => {
+    const w = mkWorld({ kind: 'combat', objective: 'uplink', build: tough(), seed: 4 }); w.player.hp = 1e7;
+    const o = w.objective!, p = w.player; expect(o.kind).toBe('uplink'); expect(o.r).toBe(BALANCE.objectives.uplinkRadius);
+    expect(w.nav.isBlocked(o.x, o.y)).toBe(false);
+    p.x = o.x + o.r + 200 < w.arena.w - 80 ? o.x + o.r + 200 : o.x - o.r - 200; p.y = o.y;
+    run(w, 120); expect(o.inside).toBe(false); expect(o.t).toBe(0);
+    for (let t = 0; t < o.total * 60 + 30 && !w.cleared; t++) { p.x = o.x; p.y = o.y; w.step(emptyInput()); if (t === 60) { expect(o.inside).toBe(true); expect(o.t).toBeGreaterThan(0.9); } }
+    expect(w.cleared).toBe(true); expect(w.aliveCount()).toBe(0);
+  });
+  it('a run counts completed objectives in its summary', () => {
+    let done = false;
+    for (let seed = 1; seed <= 40 && !done; seed++) {
+      const r = new Run({ seed });
+      const first = r.dungeon.nodes.find(n => n.objective !== 'purge'); if (!first) continue;
+      expect(r.summary().objectives).toBe(0); done = true;
+    }
+    expect(done).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 import { Run, type RunSummary } from '../engine/run';
 import { emptyInput } from '../engine/types';
-import { metaBonuses, type SaveData } from '../engine/meta';
+import { runOptions, type SaveData } from '../engine/meta';
 import { Bot } from './bot';
 
 export interface SimResult extends RunSummary {
@@ -21,7 +21,7 @@ export function simulateRun(seed: number, weaponId: string, save: SaveData, trac
   let crashed: string | null = null, stalled = false, ticks = 0;
   const bossPhases: number[][] = [];
   try {
-    run = new Run({ seed, weaponId, meta: metaBonuses(save), heat: { ...save.heat } });
+    run = new Run({ seed, weaponId, ...runOptions(save) });
     const bot = new Bot(seed);
     const inp = emptyInput();
     let roomStart = 0, node = run.node.id;

@@ -1,6 +1,6 @@
 // End-to-end smoke test: builds the game, serves the production bundle, and drives it in headless
 // Chromium the way a player would. Fails (exit 1) on any console error, page error, or broken step.
-// Writes verify_hub.png, verify_combat.png and verify_draft.png to the repo root.
+// Writes verify_hub.png, verify_combat.png, verify_campaign.png and verify_draft.png to the repo root.
 //
 //   npm run verify
 //
@@ -111,8 +111,24 @@ try {
   check('M toggles mute', m0 === false && mutedOn && mutedOff);
   check('run was written to the save', await game(() => { try { return JSON.parse(localStorage.getItem(Object.keys(localStorage)[0])).stats.runs === 1; } catch { return false; } }));
 
+  // ---- campaign: Seals on the launch panel, Feats in the Archive, and the fourth area once all Seals are broken
+  await game(() => window.__game.ui.openPanel('launch'));
+  check('launch panel shows four Seals and no Origin toggle on a new save', await game(() => document.querySelectorAll('.seal').length === 4 && document.querySelectorAll('.seal.on').length === 0 && !document.querySelector('[data-set="originRun"]')));
+  await game(() => { const g = window.__game; g.save.seals = ['rifle', 'blade', 'lance', 'drones']; g.save.originRun = false; g.persist(); g.ui.openPanel('launch'); });
+  check('Origin toggle appears when all Seals are broken', await until(() => document.querySelectorAll('.seal.on').length === 4 && !!document.querySelector('[data-set="originRun"]'), 3000));
+  await page.click('[data-set="originRun"]');
+  check('toggle opts the next run into The Origin', await until(() => window.__game.save.originRun === true && document.querySelector('[data-set="originRun"]').checked, 3000));
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: out('verify_campaign.png') });
+  check('campaign screenshot saved', true, 'verify_campaign.png');
+  await game(() => window.__game.ui.openPanel('archive'));
+  check('Archive lists every Feat', await game(() => document.querySelectorAll('.feats .entry').length >= 20));
+  await page.keyboard.press('Escape');
+  check('Esc closes the panel', await until(() => !window.__game.ui.modal, 3000));
+
   // ---- draft: grant the Heirloom Cache upgrade so the next run opens on a relic draft
   await game(() => { const g = window.__game; g.save.upgrades.startrelic = 1; g.persist(); g.refreshHub(); g.startRun(20260); });
+  check('the run is routed through four areas', await game(() => window.__game.run.origin === true && window.__game.run.dungeon.biomes === 4));
   check('relic draft is offered', await until(() => document.querySelectorAll('[data-act="pick"]').length >= 2, 4000));
   await page.waitForTimeout(350);
   await page.screenshot({ path: out('verify_draft.png') });

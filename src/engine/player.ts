@@ -6,8 +6,9 @@ import { MOD_BY_ID, WEAPONS } from '../data/weapons';
 export interface MetaBonuses {
   hp: number; dashCharges: number; dmg: number; armor: number; shardMult: number;
   rerolls: number; revives: number; clearHeal: number; startRelic: boolean;
+  crit: number; speed: number; startShards: number; startMod: boolean;
 }
-export const noMeta = (): MetaBonuses => ({ hp: 0, dashCharges: 0, dmg: 0, armor: 0, shardMult: 0, rerolls: 0, revives: 0, clearHeal: 0, startRelic: false });
+export const noMeta = (): MetaBonuses => ({ hp: 0, dashCharges: 0, dmg: 0, armor: 0, shardMult: 0, rerolls: 0, revives: 0, clearHeal: 0, startRelic: false, crit: 0, speed: 0, startShards: 0, startMod: false });
 
 /** Heat modifier ranks. */
 export interface Heat { speed: number; hp: number; dmg: number; healing: number; elites: number; extraPhase: number }
@@ -57,7 +58,7 @@ export class Build {
   recompute(): void {
     const P = BALANCE.player, m = this.meta;
     const s: Stats = {
-      maxHp: P.hp + m.hp, moveSpeed: P.speed, dmg: 1 + m.dmg, rate: 1, crit: P.crit, critMult: P.critMult,
+      maxHp: P.hp + m.hp, moveSpeed: P.speed * (1 + m.speed), dmg: 1 + m.dmg, rate: 1, crit: P.crit + m.crit, critMult: P.critMult,
       dashCharges: P.dashCharges + m.dashCharges, dashCd: P.dashCd * (1 + m.dashCharges * P.extraChargeCd), armor: 1 - m.armor, healMult: 1, shardMult: 1 + m.shardMult,
       bounces: 0, pierce: 0, pickupRange: P.pickupRange, extraProj: 0, arcBonus: 0, chargeRate: 0, extraDrones: 0, magBonus: 0,
     };

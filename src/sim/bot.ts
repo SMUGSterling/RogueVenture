@@ -177,6 +177,16 @@ export class Bot {
       out.ax = p.x; out.ay = p.y - 100;
     }
 
+    // ---- uplink rooms: the pad is the job; fight from inside it
+    const ob = w.objective;
+    if (ob && ob.kind === 'uplink' && run.phase === 'combat' && !w.cleared) {
+      const od = Math.hypot(ob.x - p.x, ob.y - p.y);
+      if (od > ob.r * 0.55) {
+        const k = od > ob.r ? 3 : 1.6;
+        if (od > ob.r * 1.2 && this.pathDir(w, ob.x, ob.y, 30000)) { vx = this._d.x * k; vy = this._d.y * k; this.setRoute(); }
+        else { vx = vx * 0.3 + (ob.x - p.x) / od * k; vy = vy * 0.3 + (ob.y - p.y) / od * k; }
+      }
+    }
     // ---- threat avoidance (applies in every phase)
     const speed = st.moveSpeed * (p.charge > 0 ? 0.62 : 1);
     for (const t of w.telegraphs) {
