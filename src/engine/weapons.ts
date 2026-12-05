@@ -72,7 +72,7 @@ export function updateWeapon(w: World, inp: Input): void {
       while (p.drones.length < n) p.drones.push({ x: p.x, y: p.y, cd: 0.3 + p.drones.length * 0.1 });
       let fx = inp.ax, fy = inp.ay;
       const fd = Math.hypot(fx - p.x, fy - p.y);
-      if (fd > 300) { fx = p.x + (fx - p.x) / fd * 300; fy = p.y + (fy - p.y) / fd * 300; }
+      if (fd > 210) { fx = p.x + (fx - p.x) / fd * 210; fy = p.y + (fy - p.y) / fd * 210; }
       for (let i = 0; i < n; i++) {
         const dr = p.drones[i];
         const a = w.tick * 0.045 + i * TAU / n;

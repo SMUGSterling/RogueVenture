@@ -16,7 +16,7 @@ export class Projectile {
   alive = false;
   x = 0; y = 0; px = 0; py = 0; vx = 0; vy = 0; r = 4;
   dmg = 0; team = 0; life = 0; pierce = 0; bounces = 0; homing = 0;
-  aoe = 0; aoeDmg = 0; proc = false; kind = 0; target = 0; knock = 0;
+  aoe = 0; aoeDmg = 0; proc = false; kind = 0; target = 0; knock = 0; age = 0;
   dmgKind: HitInfo['kind'] = 'weapon';
   hits: number[] = [];
 }
@@ -46,6 +46,8 @@ export class World {
   waves: Spawn[][] = []; waveIdx = -1; queue: Spawn[] = []; spawnTimer = 0.5;
   cleared = false; boss: Enemy | null = null;
   stats = { kills: 0, dmgDealt: 0, dmgTaken: 0, hitsTaken: 0 };
+  /** damage taken by source id (enemy id, 'shot', 'lava', ...), for balance telemetry */
+  dmgBy: Record<string, number> = {};
   /** phase history for the boss in this room, e.g. [1,2] */
   bossPhases: number[] = [];
   private scratch: number[] = [];
@@ -66,7 +68,7 @@ export class World {
     resetWeapon(this);
     const B = BALANCE.biome[Math.min(this.biome, 2)], H = BALANCE.heat, heat = this.build.heat;
     this.enemyHp = B.hp * (1 + this.depth * BALANCE.depthHp) * (1 + heat.hp * H.hpPerRank);
-    this.enemyDmg = B.dmg * (1 + heat.dmg * H.dmgPerRank);
+    this.enemyDmg = B.dmg * BALANCE.enemyDmgMult * (1 + heat.dmg * H.dmgPerRank);
     this.enemySpeed = B.speed * (1 + heat.speed * H.speedPerRank);
     this.procMult = [1, 1.3, 1.65][Math.min(this.biome, 2)];
     for (const hz of this.arena.hazards) { hz.warn = hz.offset; hz.active = false; }
@@ -74,7 +76,7 @@ export class World {
     else if (this.kind === 'boss') {
       const def = BOSSES[o.bossId ?? 'warden'];
       const e = this.spawnEnemy(bossEnemyDef(def.id), this.arena.w / 2, this.arena.h * 0.3, { delay: 1.2 });
-      e.boss = def; e.phase = 1; e.rest = 1.2;
+      e.boss = def; e.phase = 1; e.rest = 1.2; e.tx = 1.5;
       const bm = BALANCE.boss.hpMult[def.biome] * (1 + heat.hp * H.hpPerRank);
       e.hp = e.maxHp = Math.round(def.hp * bm);
       e.dmgMult = BALANCE.boss.dmgMult[def.biome] * (1 + heat.dmg * H.dmgPerRank);
@@ -199,7 +201,7 @@ export class World {
   }
 
   /** Damage the player. `dmg` should already include enemy scaling. Returns true if damage landed. */
-  hurtPlayer(dmg: number, sx: number, sy: number): boolean {
+  hurtPlayer(dmg: number, sx: number, sy: number, src = 'other'): boolean {
     const p = this.player, b = this.build;
     if (!p.alive || dmg <= 0) return false;
     if (p.dashIf > 0) {
@@ -212,6 +214,7 @@ export class World {
     if (p.barrier > 0) { const a = Math.min(p.barrier, dmg); p.barrier -= a; dmg -= a; }
     p.hp -= dmg; p.iframes = BALANCE.player.hurtIframes; p.flash = 0.15;
     this.stats.dmgTaken += dmg; this.stats.hitsTaken++;
+    this.dmgBy[src] = (this.dmgBy[src] ?? 0) + dmg;
     const ang = Math.atan2(p.y - sy, p.x - sx);
     p.kx += Math.cos(ang) * 160; p.ky += Math.sin(ang) * 160;
     this.emit('hurt', p.x, p.y, dmg, ang);
@@ -240,7 +243,7 @@ export class World {
   // ---------------------------------------------------------------- enemies
   spawnEnemy(def: EnemyDef, x: number, y: number, o: { elite?: boolean; delay?: number; ownerId?: number }): Enemy {
     const elite = !!o.elite, EL = BALANCE.elite;
-    const hp = Math.round(def.hp * (def.ai === 'dummy' ? 1 : this.enemyHp) * (elite ? EL.hp : 1));
+    const hp = Math.round(def.hp * (def.ai === 'dummy' ? 1 : this.enemyHp * BALANCE.enemyHpMult) * (elite ? EL.hp : 1));
     const e: Enemy = {
       id: this.nextId++, def, alive: true, x, y, r: def.r * (elite ? 1.2 : 1), kx: 0, ky: 0,
       hp, maxHp: hp, dmgMult: this.enemyDmg * (elite ? EL.dmg : 1), speedMult: this.enemySpeed,
@@ -249,6 +252,7 @@ export class World {
       tx: x, ty: y, a: 0, b: 0, ownerId: o.ownerId ?? 0, strafe: this.rng.chance(0.5) ? 1 : -1,
       boss: null, phase: 0, invuln: 0, atk: '', atkF: 0, rest: 0, lastAtk: '', dvx: 0, dvy: 0, dashT: 0,
     };
+    if (def.ai === 'shield') e.b = BALANCE.shieldGuard * this.enemyHp;
     if (e.timer <= 0) e.state = 'move'; else this.emit('spawn', x, y, e.r, e.timer);
     this.enemies.push(e); this.byId.set(e.id, e);
     return e;
@@ -261,11 +265,22 @@ export class World {
     return this.player;
   }
 
-  shieldBlocks(e: Enemy, sx: number, sy: number): boolean {
+  /**
+   * Bulwark shields stop frontal hits. Each blocked hit chips the guard (`e.b`); when it
+   * breaks the bearer is staggered, so sustained fire is a valid answer as well as flanking.
+   */
+  shieldBlocks(e: Enemy, sx: number, sy: number, dmg = 0): boolean {
     if (e.def.ai !== 'shield' || e.stun > 0 || e.freeze > 0) return false;
     let d = Math.atan2(sy - e.y, sx - e.x) - e.facing;
     d = Math.atan2(Math.sin(d), Math.cos(d));
-    return Math.abs(d) < 1.05;
+    if (Math.abs(d) >= 1.05) return false;
+    e.b -= dmg;
+    if (e.b <= 0) {
+      e.b = BALANCE.shieldGuard * this.enemyHp;
+      this.stun(e, BALANCE.shieldStagger);
+      this.emit('text', e.x, e.y - 22, 0, 0, 'GUARD BREAK');
+    }
+    return true;
   }
 
   hitEnemy(e: Enemy, base: number, o: HitOpts = {}): number {
@@ -282,7 +297,7 @@ export class World {
       if (h.crit) h.dmg *= s.critMult;
     } else if (!o.raw) h.dmg *= this.procMult * (1 + (s.dmg - 1) * 0.5);
     if (e.vuln > 0) h.dmg *= 1.25;
-    if (o.blockable && this.shieldBlocks(e, h.sx, h.sy)) { h.dmg *= 0.3; this.emit('shield', e.x, e.y, 0, e.facing); }
+    if (o.blockable && this.shieldBlocks(e, h.sx, h.sy, h.dmg)) { h.dmg *= 0.3; this.emit('shield', e.x, e.y, 0, e.facing); }
     let thr = -1;
     if (e.boss) {
       const maxPhase = 2 + (b.heat.extraPhase > 0 ? 1 : 0);
@@ -458,7 +473,7 @@ export class World {
     p.team = team; p.dmg = dmg; p.r = o.r ?? (team ? 6 : 4); p.life = o.life ?? (team ? 5 : 1.6);
     p.pierce = o.pierce ?? 0; p.bounces = o.bounces ?? 0; p.homing = o.homing ?? 0; p.aoe = o.aoe ?? 0; p.aoeDmg = o.aoeDmg ?? 0;
     p.proc = o.proc ?? false; p.kind = o.kind ?? (team ? 3 : 0); p.target = 0; p.knock = o.knock ?? 0; p.dmgKind = o.dmgKind ?? (p.proc ? 'phys' : 'weapon');
-    p.hits.length = 0;
+    p.hits.length = 0; p.age = 0;
     if (p.proc && p.homing > 0 && this.build.duos.has('swarm')) p.dmg *= 1.5;
     return p;
   }
@@ -473,7 +488,7 @@ export class World {
       const p = ps.items[i];
       if (!p.alive) continue;
       const dt = p.team ? this.edt : DT;
-      p.life -= dt;
+      p.life -= dt; p.age += dt;
       if (p.life <= 0) { if (p.aoe > 0 && p.team === 0) this.explode(p.x, p.y, p.aoe, p.aoeDmg, { proc: p.proc }); p.alive = false; continue; }
       if (p.homing > 0 && p.team === 0) {
         let t = p.target ? this.byId.get(p.target) : undefined;
@@ -519,7 +534,7 @@ export class World {
         for (let k = 0; k < n; k++) {
           const e = this.enemies[out[k]];
           if (!e || !e.alive || p.hits.indexOf(e.id) !== -1) continue;
-          if (this.shieldBlocks(e, p.px, p.py)) { this.emit('shield', p.x, p.y, 0, e.facing); p.alive = false; break; }
+          if (this.shieldBlocks(e, p.px, p.py, p.dmg * this.build.stats.dmg)) { this.emit('shield', p.x, p.y, 0, e.facing); p.alive = false; break; }
           if (p.aoe > 0) { this.explode(p.x, p.y, p.aoe, p.aoeDmg, { proc: p.proc }); p.alive = false; break; }
           this.hitEnemy(e, p.dmg, { proc: p.proc, kind: p.dmgKind, sx: p.px, sy: p.py, knock: p.knock || 40 });
           p.hits.push(e.id);
@@ -528,8 +543,8 @@ export class World {
       } else {
         const rr = p.r + pl.r;
         if (pl.alive && dist2(p.x, p.y, pl.x, pl.y) <= rr * rr) {
-          if (pl.dashIf > 0) { this.hurtPlayer(p.dmg, p.px, p.py); continue; } // dodged: shot flies on
-          this.hurtPlayer(p.dmg, p.px, p.py);
+          if (pl.dashIf > 0) { this.hurtPlayer(p.dmg, p.px, p.py, 'shot'); continue; } // dodged: shot flies on
+          this.hurtPlayer(p.dmg, p.px, p.py, 'shot');
           p.alive = false;
         }
       }
@@ -572,7 +587,7 @@ export class World {
       t.done = true;
       const p = this.player;
       this.emit(t.shape === 'line' ? 'zap' : 'explode', t.x, t.y, t.r, t.ang, 'enemy', t.x + Math.cos(t.ang) * t.r, t.y + Math.sin(t.ang) * t.r);
-      if (t.dmg > 0 && p.alive && this.teleHits(t, p.x, p.y, p.r)) this.hurtPlayer(t.dmg, t.x, t.y);
+      if (t.dmg > 0 && p.alive && this.teleHits(t, p.x, p.y, p.r)) this.hurtPlayer(t.dmg, t.x, t.y, owner ? owner.def.id : 'pylon');
       if (t.ff) for (const e of this.enemiesIn(t.x, t.y, t.r)) if (e !== owner) this.hitEnemy(e, t.dmg * 1.5, { proc: true, kind: 'fire', sx: t.x, sy: t.y });
       if (t.burnField > 0) this.addField('lavaPool', t.x, t.y, t.r * 0.8, t.burnField, 9 * (owner ? owner.dmgMult : this.enemyDmg), 1);
       if (owner && owner.alive && owner.def.ai === 'bomber') this.killEnemy(owner);
@@ -591,7 +606,7 @@ export class World {
       if (f.kind === 'fire') {
         if (f.tick <= 0) { f.tick = 0.4; for (const e of this.enemiesIn(f.x, f.y, f.r)) { this.hitEnemy(e, f.dps * 0.4, { proc: true, kind: 'fire', sx: f.x, sy: f.y }); this.applyBurn(e, 6, 2); } }
       } else if (f.kind === 'lavaPool') {
-        if (p.alive && dist2(p.x, p.y, f.x, f.y) < f.r * f.r) this.hurtPlayer(f.dps, f.x, f.y);
+        if (p.alive && dist2(p.x, p.y, f.x, f.y) < f.r * f.r) this.hurtPlayer(f.dps, f.x, f.y, 'pool');
       } else if (f.kind === 'gravity') {
         for (const e of this.enemiesIn(f.x, f.y, f.r)) {
           if (e.boss) continue;
@@ -610,11 +625,11 @@ export class World {
     const p = this.player, H = BALANCE.hazards;
     for (const hz of this.arena.hazards) {
       if (hz.kind === 'lava') {
-        if (p.alive && p.dashT <= 0 && p.x > hz.x && p.x < hz.x + hz.w && p.y > hz.y && p.y < hz.y + hz.h) this.hurtPlayer(H.lavaDps * 0.55 * this.enemyDmg, hz.x + hz.w / 2, hz.y + hz.h / 2);
+        if (p.alive && p.dashT <= 0 && p.x > hz.x && p.x < hz.x + hz.w && p.y > hz.y && p.y < hz.y + hz.h) this.hurtPlayer(H.lavaDps * 0.55 * this.enemyDmg, hz.x + hz.w / 2, hz.y + hz.h / 2, 'lava');
       } else if (hz.kind === 'spikes') {
         const t = (this.time + hz.offset) % hz.period, left = hz.period - t;
         hz.active = left < 0.5; hz.warn = left < 1.3 && !hz.active ? 1 - (left - 0.5) / 0.8 : 0;
-        if (hz.active && p.alive && p.x > hz.x && p.x < hz.x + hz.w && p.y > hz.y && p.y < hz.y + hz.h) this.hurtPlayer(H.spikeDmg * this.enemyDmg, p.x, p.y + 1);
+        if (hz.active && p.alive && p.x > hz.x && p.x < hz.x + hz.w && p.y > hz.y && p.y < hz.y + hz.h) this.hurtPlayer(H.spikeDmg * this.enemyDmg, p.x, p.y + 1, 'spikes');
       } else if (hz.kind === 'pylon' && !this.cleared) {
         hz.warn -= this.edt;
         if (hz.warn <= 0) { hz.warn = hz.period; this.teleCircle(hz.x, hz.y, hz.r, 1.0, H.pylonDmg * this.enemyDmg); }
@@ -700,7 +715,7 @@ export class World {
       let pt = sp[0];
       for (let k = 0; k < 8; k++) { pt = this.rng.pick(sp); if (dist2(pt.x, pt.y, p.x, p.y) > 230 * 230) break; }
       this.spawnEnemy(s.def, pt.x + this.rng.range(-6, 6), pt.y + this.rng.range(-6, 6), { elite: s.elite, delay: BALANCE.waves.spawnDelay });
-      this.spawnTimer = 0.14;
+      this.spawnTimer = 0.08;
     }
   }
   private roomClear(): void {

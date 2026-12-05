@@ -46,8 +46,8 @@ export class Nav {
   isSolid(x: number, y: number): boolean { return this.solid[this.cellOf(x, y)] === 1; }
 
   /** BFS distance field toward (tx,ty). Cached by target cell. */
-  computeField(tx: number, ty: number, out: Int16Array = this.field): void {
-    const { cols, rows, blocked, queue } = this;
+  computeField(tx: number, ty: number, out: Int16Array = this.field, blocked: Uint8Array = this.blocked): void {
+    const { cols, rows, queue } = this;
     let start = this.cellOf(tx, ty);
     if (out === this.field) { if (start === this.fieldCell) return; this.fieldCell = start; }
     out.fill(-1);
@@ -73,8 +73,8 @@ export class Nav {
     }
   }
   /** Unit direction descending the field from (x,y). Writes to `o`. Returns false if no path. */
-  dirAt(x: number, y: number, o: { x: number; y: number }, field: Int16Array = this.field): boolean {
-    const { cols, rows, blocked } = this;
+  dirAt(x: number, y: number, o: { x: number; y: number }, field: Int16Array = this.field, blocked: Uint8Array = this.blocked): boolean {
+    const { cols, rows } = this;
     const cx = clamp(Math.floor(x / CELL), 0, cols - 1), cy = clamp(Math.floor(y / CELL), 0, rows - 1);
     const here = field[cx + cy * cols];
     let best = here < 0 ? 32767 : here, bi = -1;

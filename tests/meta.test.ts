@@ -74,9 +74,9 @@ describe('upgrade economy', () => {
     const s = M.defaultSave(); s.shards = 1e6;
     for (const u of UPGRADES) while (M.buyUpgrade(s, u.id));
     const m = M.metaBonuses(s);
-    expect(m).toEqual({ hp: 50, dmg: 0.25, armor: 0.15000000000000002, dashCharges: 1, rerolls: 3, startRelic: true, shardMult: 0.30000000000000004, clearHeal: 0.08, revives: 1 });
+    expect(m).toEqual({ hp: 40, dmg: 0.25, armor: 0.15000000000000002, dashCharges: 1, rerolls: 3, startRelic: true, shardMult: 0.30000000000000004, clearHeal: 0.05, revives: 1 });
     const r = new Run({ seed: 1, meta: m });
-    expect(r.build.stats.maxHp).toBe(BALANCE.player.hp + 50); expect(r.player.dashCharges).toBe(2); expect(r.rerolls).toBe(3); expect(r.player.revives).toBe(1);
+    expect(r.build.stats.maxHp).toBe(BALANCE.player.hp + 40); expect(r.player.dashCharges).toBe(2); expect(r.rerolls).toBe(3); expect(r.player.revives).toBe(1);
     expect(r.phase).toBe('choice');
   });
   it('the 50% fixture owns about half the tree', () => {

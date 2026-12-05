@@ -5,7 +5,8 @@ import { ENEMIES } from './enemies';
 const TAU = Math.PI * 2;
 const aimAt = (w: World, b: Enemy) => Math.atan2(w.player.y - b.y, w.player.x - b.x);
 const fan = (w: World, b: Enemy, n: number, spread: number, speed: number, dmg: number) => {
-  const a = aimAt(w, b);
+  const p = w.player, t = Math.hypot(p.x - b.x, p.y - b.y) / speed * 0.6;
+  const a = Math.atan2(p.y + p.vy * t - b.y, p.x + p.vx * t - b.x); // lead the target
   for (let i = 0; i < n; i++) w.enemyShot(b.x, b.y, a + (i - (n - 1) / 2) * spread, speed, dmg * b.dmgMult, 7);
   w.emit('shoot', b.x, b.y, 9, a);
 };

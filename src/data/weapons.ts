@@ -26,7 +26,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     id: 'drones', name: 'Orbital Drones', unlockCost: 350,
     desc: 'Two autonomous drones orbit and fire on their own. Hold fire to station them at your cursor with boosted fire rate.',
     altName: 'Overdrive Burst', altDesc: 'Each drone detonates a shockwave at its position.',
-    dmg: 7, cooldown: 0.3, drones: 2, droneRange: 330, projSpeed: 700,
+    dmg: 7, cooldown: 0.3, drones: 2, droneRange: 270, projSpeed: 700,
     altCooldown: 7, altDmg: 34,
   },
 };

@@ -29,8 +29,8 @@ export function generateDungeon(seed: number): Dungeon {
   for (let b = 0; b < BIOME_COUNT; b++) {
     for (let d = 0; d < ROOMS_PER_BIOME; d++) {
       const width = b === 0 && d === 0 ? 1 : rng.int(2, 3);
-      const rewards = rng.shuffle<Reward>(['relic', 'mod', 'heal', 'shards', 'relic']).slice(0, width);
-      if (d === 0 && !rewards.includes('relic')) rewards[0] = 'relic';
+      const rewards = rng.shuffle<Reward>(['relic', 'mod', 'heal', 'shards']).slice(0, width);
+      if ((d === 0 || d === 3) && !rewards.includes('relic')) rewards[0] = 'relic';
       if ((d === 2 || d === 4) && !rewards.includes('heal')) rewards[rewards.length - 1] = 'heal';
       const layer: DNode[] = [];
       let hadEvent = false;

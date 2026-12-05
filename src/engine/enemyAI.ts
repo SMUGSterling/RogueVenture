@@ -33,6 +33,14 @@ function seek(w: World, e: Enemy, tx: number, ty: number, out: { x: number; y: n
   if (!w.nav.dirAt(e.x, e.y, out)) { out.x = dx / d; out.y = dy / d; }
 }
 
+/** Aim angle that leads the player's current velocity by `k` (0 = no lead, 1 = perfect intercept estimate). */
+function leadAngle(w: World, e: Enemy, speed: number, k: number): number {
+  const p = w.player, T = w.aggro(e);
+  if (T !== p || p.dashT > 0) return Math.atan2(T.y - e.y, T.x - e.x);
+  const t = Math.hypot(p.x - e.x, p.y - e.y) / speed * k;
+  return Math.atan2(p.y + p.vy * t - e.y, p.x + p.vx * t - e.x);
+}
+
 function owned(w: World, e: Enemy) { for (const t of w.telegraphs) if (t.owner === e.id && !t.done) return t; return null; }
 
 export function updateEnemy(w: World, e: Enemy, dt: number): void {
@@ -76,7 +84,9 @@ export function updateEnemy(w: World, e: Enemy, dt: number): void {
           w.teleCone(e.x, e.y, e.facing, def.range + e.r + 14, 0.75, def.windup, dmg, e.id, true);
         }
       } else if (e.state === 'windup') {
-        move(w, e, 0, 0, dt);
+        // lunge: step into the swing for the back half of the windup
+        const lunge = e.timer < def.windup * 0.5 && d > e.r + p.r + 6 ? sp * 1.5 : 0; // never overshoot the target
+        move(w, e, Math.cos(e.facing) * lunge, Math.sin(e.facing) * lunge, dt);
         e.timer -= dt;
         if (e.timer <= 0) { e.state = 'recover'; e.timer = 0.3; w.emit('slash', e.x, e.y, def.range + e.r, e.facing, 'enemy'); }
       } else { move(w, e, 0, 0, dt); e.timer -= dt; if (e.timer <= 0) { e.state = 'move'; e.cd = def.cooldown; } }
@@ -96,15 +106,30 @@ export function updateEnemy(w: World, e: Enemy, dt: number): void {
         if (e.cd <= 0 && d < def.range * 1.15 && (def.ai === 'mortar' || w.nav.los(e.x, e.y, T.x, T.y))) {
           e.state = 'windup'; e.timer = def.windup;
           if (def.ai === 'sniper') w.teleLine(e.x, e.y, e.facing, 900, 12, def.windup, dmg, e.id, true);
-          else if (def.ai === 'mortar') { w.teleCircle(T.x + p.vx * 0.25, T.y + p.vy * 0.25, 74, def.windup, dmg, e.id); w.emit('telegraph', e.x, e.y, 0, 0, 'lob'); }
+          else if (def.ai === 'mortar') {
+            w.teleCircle(T.x, T.y, 74, def.windup, dmg, e.id);
+            if (T === p && Math.hypot(p.vx, p.vy) > 60) w.teleCircle(p.x + p.vx * 0.75, p.y + p.vy * 0.75, 74, def.windup + 0.12, dmg, e.id);
+            w.emit('telegraph', e.x, e.y, 0, 0, 'lob');
+          }
         }
       } else if (e.state === 'windup') {
         move(w, e, 0, 0, dt);
         e.timer -= dt;
-        if (def.ai === 'sniper' && e.timer > 0.3) { const t = owned(w, e); if (t) t.ang = e.facing; }
+        if (def.ai === 'sniper' && e.timer > 0.22) { const t = owned(w, e); if (t) t.ang = e.facing; }
         if (e.timer <= 0) {
-          if (def.ai === 'kiter') { w.enemyShot(e.x, e.y, e.facing, def.projSpeed!, dmg); w.emit('shoot', e.x, e.y, 9, e.facing); }
-          e.state = 'recover'; e.timer = 0.25;
+          if (def.ai === 'kiter') { e.state = 'attack'; e.a = 2; e.timer = 0; }
+          else { e.state = 'recover'; e.timer = 0.25; }
+        }
+      } else if (e.state === 'attack') {
+        // gunner: 3-round burst that leads the target
+        move(w, e, 0, 0, dt); e.timer -= dt;
+        if (e.timer <= 0) {
+          // each round of the burst is a 3-way fan, so sidestepping one lane walks into another
+          const a = leadAngle(w, e, def.projSpeed!, 0.75) + w.rng.range(-0.04, 0.04);
+          for (let i = -1; i <= 1; i++) w.enemyShot(e.x, e.y, a + i * 0.2, def.projSpeed!, dmg);
+          w.emit('shoot', e.x, e.y, 9, a);
+          e.a--; e.timer = 0.13;
+          if (e.a <= 0) { e.state = 'recover'; e.timer = 0.25; }
         }
       } else { move(w, e, 0, 0, dt); e.timer -= dt; if (e.timer <= 0) { e.state = 'move'; e.cd = def.cooldown * w.rng.range(0.85, 1.15); } }
       return;
@@ -123,7 +148,7 @@ export function updateEnemy(w: World, e: Enemy, dt: number): void {
       } else if (e.state === 'attack') {
         const hitWall = move(w, e, Math.cos(e.facing) * 660, Math.sin(e.facing) * 660, dt);
         e.timer -= dt;
-        if (e.a === 0 && p.alive && dist2(e.x, e.y, p.x, p.y) < (e.r + p.r) * (e.r + p.r)) { if (w.hurtPlayer(dmg, e.x, e.y)) e.a = 1; }
+        if (e.a === 0 && p.alive && dist2(e.x, e.y, p.x, p.y) < (e.r + p.r) * (e.r + p.r)) { if (w.hurtPlayer(dmg, e.x, e.y, 'charger')) e.a = 1; }
         if (hitWall && e.timer < 0.5) { e.state = 'recover'; e.timer = 1.0; w.emit('hit', e.x, e.y, 0, e.facing, 'phys'); }
         else if (e.timer <= 0) { e.state = 'recover'; e.timer = 0.6; }
       } else { move(w, e, 0, 0, dt); e.timer -= dt; if (e.timer <= 0) { e.state = 'move'; e.cd = def.cooldown; } }
@@ -173,7 +198,8 @@ export function updateEnemy(w: World, e: Enemy, dt: number): void {
       } else {
         e.timer -= dt;
         if (e.timer <= 0) {
-          w.enemyShot(e.x, e.y, e.facing, def.projSpeed!, dmg, 5); w.emit('shoot', e.x, e.y, 9, e.facing);
+          const a = leadAngle(w, e, def.projSpeed!, 0.5);
+          w.enemyShot(e.x, e.y, a, def.projSpeed!, dmg, 5); w.emit('shoot', e.x, e.y, 9, a);
           e.a--; e.timer = 0.14;
           if (e.a <= 0) { e.state = 'move'; e.cd = def.cooldown; }
         }
@@ -193,7 +219,7 @@ export function updateEnemy(w: World, e: Enemy, dt: number): void {
       else {
         e.timer -= dt;
         if (e.timer <= 0) {
-          for (const o of w.enemiesIn(e.x, e.y, def.range)) if (o !== e && o.hp < o.maxHp) { o.hp = Math.min(o.maxHp, o.hp + o.maxHp * (o.boss ? 0.02 : 0.2)); w.emit('heal', o.x, o.y, 0, 0, 'enemy'); }
+          for (const o of w.enemiesIn(e.x, e.y, def.range)) if (o !== e && o.hp < o.maxHp) { o.hp = Math.min(o.maxHp, o.hp + o.maxHp * (o.boss ? 0.02 : BALANCE.menderHeal)); w.emit('heal', o.x, o.y, 0, 0, 'enemy'); }
           w.emit('heal', e.x, e.y, def.range, 0, 'pulse');
           e.state = 'move'; e.cd = def.cooldown;
         }
@@ -227,14 +253,16 @@ export function updateEnemy(w: World, e: Enemy, dt: number): void {
       e.facing += dt * 1.5;
       if (e.state === 'move') {
         if (d > def.range * 0.8) { seek(w, e, T.x, T.y, _d); move(w, e, _d.x * sp, _d.y * sp, dt); } else move(w, e, -dy / d * sp * 0.5 * e.strafe, dx / d * sp * 0.5 * e.strafe, dt);
-        if (e.cd <= 0 && d < def.range * 1.3) { e.state = 'windup'; e.timer = def.windup; }
+        if (e.cd <= 0 && d < def.range * 1.3) { e.state = 'windup'; e.timer = def.windup; e.a = 2; e.b = w.rng.range(0, TAU); }
       } else {
+        // two staggered rings of 12, the second offset by half a step
         move(w, e, 0, 0, dt); e.timer -= dt;
         if (e.timer <= 0) {
-          const off = w.rng.range(0, TAU);
-          for (let i = 0; i < 10; i++) w.enemyShot(e.x, e.y, off + i * TAU / 10, def.projSpeed!, dmg, 6, 4);
+          const off = e.b + (e.a === 1 ? TAU / 24 : 0);
+          for (let i = 0; i < 12; i++) w.enemyShot(e.x, e.y, off + i * TAU / 12, def.projSpeed!, dmg, 6, 4);
           w.emit('shoot', e.x, e.y, 9, 0);
-          e.state = 'move'; e.cd = def.cooldown;
+          e.a--; e.timer = 0.35;
+          if (e.a <= 0) { e.state = 'move'; e.cd = def.cooldown; }
         }
       }
       return;
@@ -251,7 +279,7 @@ function updateBoss(w: World, e: Enemy, dt: number): void {
   if (e.dashT > 0) {
     e.dashT -= dt;
     const hit = move(w, e, e.dvx, e.dvy, dt);
-    if (p.alive && dist2(e.x, e.y, p.x, p.y) < (e.r + p.r) * (e.r + p.r)) w.hurtPlayer(b.contact * e.dmgMult, e.x, e.y);
+    if (p.alive && dist2(e.x, e.y, p.x, p.y) < (e.r + p.r) * (e.r + p.r)) w.hurtPlayer(b.contact * e.dmgMult, e.x, e.y, b.id);
     if (hit) e.dashT = 0;
   }
   if (e.atk) {
@@ -272,6 +300,15 @@ function updateBoss(w: World, e: Enemy, dt: number): void {
     if (d > 280) { vx = dx / d * sp; vy = dy / d * sp; } else if (d < 150) { vx = -dx / d * sp * 0.6; vy = -dy / d * sp * 0.6; }
     else { vx = -dy / d * sp * 0.5 * e.strafe; vy = dx / d * sp * 0.5 * e.strafe; }
     move(w, e, vx, vy, dt);
+  }
+  // suppressive fire between set-piece attacks keeps the fight from having dead air
+  e.tx -= dt;
+  if (e.tx <= 0 && e.rest > 0.25) {
+    e.tx = BALANCE.boss.potshotEvery[Math.min(e.phase, 3) - 1];
+    const n = e.phase >= 2 ? 5 : 3, sp = 300, t = d / sp * 0.6;
+    const a = Math.atan2(p.y + p.vy * t - e.y, p.x + p.vx * t - e.x);
+    for (let i = 0; i < n; i++) w.enemyShot(e.x, e.y, a + (i - (n - 1) / 2) * 0.17, sp, BALANCE.boss.potshotDmg * e.dmgMult, 6);
+    w.emit('shoot', e.x, e.y, 9, a);
   }
   e.rest -= dt;
   if (e.rest <= 0) {

@@ -4,6 +4,10 @@ import { Build } from '../src/engine/player';
 import { Rng } from '../src/engine/rng';
 import { emptyInput, type Input } from '../src/engine/types';
 import { ENEMIES } from '../src/data/enemies';
+import { BALANCE } from '../src/data/balance';
+
+// Mechanics tests assert exact numbers, so they run with the per-weapon parity knob neutralised.
+for (const k in BALANCE.weaponTuning) BALANCE.weaponTuning[k] = 1;
 
 export function mkWorld(o: { seed?: number; kind?: RoomKind; weapon?: string; relics?: string[]; biome?: number; template?: Template; bossId?: string; build?: Build } = {}): World {
   const build = o.build ?? new Build(o.weapon ?? 'rifle');

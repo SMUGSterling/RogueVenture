@@ -124,9 +124,9 @@ export function setHeat(save: SaveData, id: keyof Heat, value: number): boolean 
 }
 export function metaBonuses(save: SaveData): MetaBonuses {
   return {
-    hp: rank(save, 'vitality') * 10, dmg: rank(save, 'power') * 0.05, armor: rank(save, 'plating') * 0.05,
+    hp: rank(save, 'vitality') * 8, dmg: rank(save, 'power') * 0.05, armor: rank(save, 'plating') * 0.05,
     dashCharges: rank(save, 'dashcharge'), rerolls: rank(save, 'reroll'), startRelic: rank(save, 'startrelic') > 0,
-    shardMult: rank(save, 'magnet') * 0.1, clearHeal: rank(save, 'recovery') * 0.04, revives: rank(save, 'secondwind'),
+    shardMult: rank(save, 'magnet') * 0.1, clearHeal: rank(save, 'recovery') * 0.025, revives: rank(save, 'secondwind'),
   };
 }
 export function totalUpgradeCost(): number { return UPGRADES.reduce((a, u) => a + u.costs.reduce((x, y) => x + y, 0), 0); }

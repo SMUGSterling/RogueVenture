@@ -58,7 +58,7 @@ export class Build {
     const P = BALANCE.player, m = this.meta;
     const s: Stats = {
       maxHp: P.hp + m.hp, moveSpeed: P.speed, dmg: 1 + m.dmg, rate: 1, crit: P.crit, critMult: P.critMult,
-      dashCharges: P.dashCharges + m.dashCharges, dashCd: P.dashCd, armor: 1 - m.armor, healMult: 1, shardMult: 1 + m.shardMult,
+      dashCharges: P.dashCharges + m.dashCharges, dashCd: P.dashCd * (1 + m.dashCharges * P.extraChargeCd), armor: 1 - m.armor, healMult: 1, shardMult: 1 + m.shardMult,
       bounces: 0, pierce: 0, pickupRange: P.pickupRange, extraProj: 0, arcBonus: 0, chargeRate: 0, extraDrones: 0, magBonus: 0,
     };
     for (const id of this.mods) MOD_BY_ID[id]?.apply(s);

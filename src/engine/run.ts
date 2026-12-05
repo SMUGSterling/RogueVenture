@@ -39,6 +39,8 @@ export class Run {
   ticks = 0; roomsCleared = 0; bossesKilled = 0; kills = 0; dmgDealt = 0; dmgTaken = 0;
   /** relic ids first offered/seen this run (for the codex) */
   seen = new Set<string>();
+  /** damage taken by source across the run */
+  dmgBy: Record<string, number> = {};
 
   constructor(o: RunOpts) {
     this.seed = o.seed >>> 0;
@@ -60,6 +62,7 @@ export class Run {
 
   private enter(n: DNode): void {
     const prevBiome = this.node?.biome ?? -1;
+    if (this.world) for (const k in this.world.dmgBy) this.dmgBy[k] = (this.dmgBy[k] ?? 0) + this.world.dmgBy[k];
     this.node = n;
     if (n.biome !== prevBiome && this.build.state.laststand) this.build.state.laststand.used = 0;
     const kind: RoomKind = n.kind;

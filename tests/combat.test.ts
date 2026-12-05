@@ -384,7 +384,8 @@ describe('enemy archetypes & telegraphs', () => {
     expect(r.hurt - r.tele).toBeLessThanOrEqual(frames(ENEMIES.grunt.windup) + 1);
   });
   it('walking out of a telegraph avoids the hit', () => {
-    const r = timing('grunt', 40, false);
+    // only the first swing counts: the grunt will chase and try again later
+    const r = timing('grunt', 40, false, frames(ENEMIES.grunt.windup) + 20);
     expect(r.tele).toBeGreaterThanOrEqual(0); expect(r.hurt).toBe(-1);
   });
   it('charger telegraphs a line, then charges after its windup', () => {
@@ -424,11 +425,12 @@ describe('enemy archetypes & telegraphs', () => {
     run(w, 30, input({ my: -1 }));
     expect(w.stats.hitsTaken).toBe(0);
   });
-  it('gunner fires a dodgeable projectile after its windup', () => {
+  it('gunner fires two 3-way fans after its windup', () => {
     const w = T(); const e = mkEnemy(w, 'gunner', 240, 0); e.cd = 0;
     w.step(input()); expect(e.state).toBe('windup');
     run(w, frames(ENEMIES.gunner.windup) - 3); expect(w.projectiles.count).toBe(0);
-    run(w, 5); expect(w.projectiles.count).toBe(1);
+    run(w, 5); expect(w.projectiles.count).toBe(3);
+    run(w, 12); expect(w.projectiles.count).toBe(6);
   });
   it('bulwark shield blocks frontal shots but not flanks', () => {
     const w = T(); const e = mkEnemy(w, 'shield', 200, 0); e.hp = e.maxHp = 5000; e.facing = Math.PI; w.stun(e, 0);
@@ -457,7 +459,11 @@ describe('enemy archetypes & telegraphs', () => {
     expect(w.telegraphs.some(t => t.shape === 'cone')).toBe(true);
 
     w = T(); const la = mkEnemy(w, 'lasher', 200, 0); la.cd = 0;
-    run(w, frames(ENEMIES.lasher.windup) + 3); expect(w.projectiles.count).toBe(10);
+    let rings = 0;
+    for (let i = 0; i < frames(ENEMIES.lasher.windup) + 3; i++) { w.step(input()); rings += w.fx.filter(f => f.t === 'shoot' && f.v === 9).length; }
+    expect(rings).toBe(1); expect(w.projectiles.count).toBe(12);
+    for (let i = 0; i < 24; i++) { w.step(input()); rings += w.fx.filter(f => f.t === 'shoot' && f.v === 9).length; }
+    expect(rings).toBe(2); expect(w.projectiles.count).toBeGreaterThan(12); // some of ring one has already landed
   });
   it('stun cancels a windup and its telegraph', () => {
     const w = T(); const e = mkEnemy(w, 'grunt', 40, 0); e.cd = 0;
